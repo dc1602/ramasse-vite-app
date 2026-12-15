@@ -12,6 +12,7 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { emitTripsChanged, getSetting, insertTrip, Place, setSetting, tripsMissingLabels, updateTrip } from './db';
+import { DEFAULT_SHOP } from './theme';
 import { Active, ClosedTrip, EngineState, finalizeIfStale, haversine, Pt, runEngine } from './tripEngine';
 
 export const LOCATION_TASK = 'ramassevite-location-task';
@@ -185,6 +186,22 @@ export async function fillMissingLabels(): Promise<void> {
     }
     if (patch.start_label || patch.end_label) updateTrip(t.id, patch);
   }
+}
+
+/**
+ * The shop address is fixed per company (not editable in the app).
+ * Keeps the saved shop location in step with the driver's company.
+ */
+export async function ensureShopForCompany(company: string | null | undefined): Promise<void> {
+  const addr = company ? DEFAULT_SHOP[company] ?? null : null;
+  const cur = getSetting<Place | null>('shop', null);
+  if (!addr) {
+    if (cur) setSetting('shop', null);
+    return;
+  }
+  if (cur && cur.label === addr) return;
+  const place = await geocodePlace(addr);
+  if (place) setSetting('shop', { ...place, label: addr });
 }
 
 export async function geocodePlace(address: string): Promise<Place | null> {

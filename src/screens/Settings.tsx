@@ -4,7 +4,15 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { getSetting, Place, setSetting } from '../db';
 import { Odometer } from '../report';
-import { currentPlace, geocodePlace, isTracking, locationPermission, LocationPermission, startTracking } from '../tracking';
+import {
+  currentPlace,
+  ensureShopForCompany,
+  geocodePlace,
+  isTracking,
+  locationPermission,
+  LocationPermission,
+  startTracking,
+} from '../tracking';
 import { C, DRIVERS, driverById, F } from '../theme';
 import { BlackHeader, Btn, Card, H1, Logo, s, SectionTitle } from '../ui';
 import { notificationsGranted, openBatterySettings } from './Onboarding';
@@ -31,7 +39,7 @@ function Ok({ label }: { label: string }) {
   );
 }
 
-function PlaceEditor({ title, settingKey, help }: { title: string; settingKey: 'home' | 'shop'; help: string }) {
+function PlaceEditor({ title, settingKey, help }: { title: string; settingKey: 'home'; help: string }) {
   const [place, setPlace] = useState<Place | null>(getSetting<Place | null>(settingKey, null));
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -120,6 +128,7 @@ export function SettingsScreen({ tick }: Nav) {
   const [notif, setNotif] = useState(true);
   const [driverId, setDriverId] = useState<string | null>(getSetting<string | null>('driverId', null));
   const [changingDriver, setChangingDriver] = useState(false);
+  const [shop, setShop] = useState<Place | null>(getSetting<Place | null>('shop', null));
   const year = new Date().getFullYear();
   const driver = driverById(driverId);
 
@@ -127,6 +136,7 @@ export function SettingsScreen({ tick }: Nav) {
     setTracking(await isTracking());
     setLoc(await locationPermission());
     setNotif(await notificationsGranted());
+    setShop(getSetting<Place | null>('shop', null));
   }, []);
 
   useEffect(() => {
@@ -192,10 +202,12 @@ export function SettingsScreen({ tick }: Nav) {
               {DRIVERS.map((d) => (
                 <Pressable
                   key={d.id}
-                  onPress={() => {
+                  onPress={async () => {
                     setSetting('driverId', d.id);
                     setDriverId(d.id);
                     setChangingDriver(false);
+                    await ensureShopForCompany(d.company);
+                    setShop(getSetting<Place | null>('shop', null));
                   }}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: d.id === driverId }}
@@ -219,8 +231,11 @@ export function SettingsScreen({ tick }: Nav) {
         <SectionTitle>Adresses</SectionTitle>
         <Card>
           <PlaceEditor title="Domicile" settingKey="home" help="Les trajets domicile ↔ atelier sont classés Perso tout seuls. Reste sur ce téléphone." />
-          <View style={s.rowBorder} />
-          <PlaceEditor title="Atelier" settingKey="shop" help="Votre point de départ habituel pour le travail." />
+          <Row
+            title="Atelier"
+            sub={shop?.label ?? 'Adresse de l’atelier à venir'}
+            right={<Feather name="lock" size={16} color={C.muted} accessibilityLabel="Adresse fixe" />}
+          />
         </Card>
 
         <SectionTitle>Odomètre {year}</SectionTitle>

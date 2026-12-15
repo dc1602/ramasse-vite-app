@@ -11,6 +11,8 @@ export function TripDetailScreen({ id, back, tick }: Nav & { id: number }) {
   const [category, setCategory] = useState<Category>(trip?.category ?? 'unclassified');
   const [purpose, setPurpose] = useState<Purpose>(trip?.purpose ?? 'job');
   const [note, setNote] = useState(trip?.note ?? '');
+  const [startLabel, setStartLabel] = useState(trip?.start_label ?? '');
+  const [endLabel, setEndLabel] = useState(trip?.end_label ?? '');
 
   if (!trip) {
     return (
@@ -29,6 +31,9 @@ export function TripDetailScreen({ id, back, tick }: Nav & { id: number }) {
       purpose: category === 'business' ? purpose : null,
       note: note.trim() || null,
       auto: 0,
+      // An emptied field keeps the previous address rather than erasing it.
+      start_label: startLabel.trim() || trip.start_label,
+      end_label: endLabel.trim() || trip.end_label,
     });
     back();
   };
@@ -59,15 +64,30 @@ export function TripDetailScreen({ id, back, tick }: Nav & { id: number }) {
           <Text style={s.label}>
             {longDate(trip.start_ts)} · {time(trip.start_ts)} – {time(trip.end_ts)}
           </Text>
-          <View style={{ gap: 10 }}>
-            <View>
-              <Text style={s.label}>Départ</Text>
-              <Text style={{ fontFamily: F.semibold, fontSize: 16 }}>{trip.start_label ?? 'Adresse en cours…'}</Text>
+          <View style={{ gap: 12 }}>
+            <View style={{ gap: 6 }}>
+              <Text style={s.label}>Départ · {time(trip.start_ts)}</Text>
+              <TextInput
+                value={startLabel}
+                onChangeText={setStartLabel}
+                placeholder="Adresse de départ"
+                placeholderTextColor="#8A8580"
+                style={[s.input, { fontFamily: F.semibold }]}
+                accessibilityLabel="Adresse de départ"
+              />
             </View>
-            <View>
-              <Text style={s.label}>Arrivée</Text>
-              <Text style={{ fontFamily: F.semibold, fontSize: 16 }}>{trip.end_label ?? 'Adresse en cours…'}</Text>
+            <View style={{ gap: 6 }}>
+              <Text style={s.label}>Arrivée · {time(trip.end_ts)}</Text>
+              <TextInput
+                value={endLabel}
+                onChangeText={setEndLabel}
+                placeholder="Adresse d’arrivée"
+                placeholderTextColor="#8A8580"
+                style={[s.input, { fontFamily: F.semibold }]}
+                accessibilityLabel="Adresse d’arrivée"
+              />
             </View>
+            <Text style={s.small}>Touchez une adresse pour la corriger. Elle apparaîtra ainsi dans le registre.</Text>
           </View>
           <View style={{ flexDirection: 'row', backgroundColor: C.ground, borderRadius: 12, padding: 12 }}>
             <View style={{ flex: 1 }}>
