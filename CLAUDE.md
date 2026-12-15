@@ -76,14 +76,16 @@ is defined at global scope.
 
 ### GPS / battery
 
-- Idle mode: Balanced accuracy, 60 s / 100 m. Trip mode: High accuracy, 3 s (so the route on the map follows the streets), **distanceInterval 0** (needed so the
+- Parked: Balanced accuracy, every 15 s from 6 h to 20 h (mode `day`: the user wants departures seen in under a minute), every 60 s
+  otherwise (`idle`). distanceInterval 0 in both, else a parked phone gets no position and never notices that it is 6 h. Trip mode: High accuracy, 3 s (so the route on the map follows the streets), **distanceInterval 0** (needed so the
   stop is seen while parked — with 30 m the trip never closed until the app was opened). Switched from the task via
   `syncGpsMode`. "Économie de batterie" setting can force trip mode always.
 - **expo-location refuses `startLocationUpdatesAsync` with `foregroundService` while the app is in the background**
   (`LocationModule.kt`). `applyMode` retries without that option, which updates the request and leaves the running
   service up; in the foreground the option is mandatory (without it the service stops), so `startTracking` re-applies it
   at every opening. Until 1.1.0 this error was swallowed: with the app closed, drives never got precise GPS and some were lost.
-- `nextProbe`: a coarse position away from the parked spot turns precise GPS on for 3 min (5 min cooldown) to check a departure.
+- `nextProbe`: a coarse position away from the parked spot turns precise GPS on for up to 3 min (5 min cooldown) to check a departure.
+  It stops at once (1 min cooldown) when precise GPS shows the truck is still there.
 - Réglages shows the last position received, its accuracy and the GPS mode, to check a phone that misses trips.
 
 ### Features the user asked for (keep them)
@@ -131,7 +133,7 @@ rows unused for 7 days are deleted.
 ## Release
 
 - **Every release: bump `expo.version` and `expo.android.versionCode` (must increase) in `app.json`.**
-  Current: 1.2.1 / versionCode 13.
+  Current: 1.2.2 / versionCode 14.
 - Push to `main` → `.github/workflows/android-apk.yml`: `npm ci`, typecheck, engine tests, `expo prebuild`,
   `gradlew assembleRelease` (arm64-v8a, armeabi-v7a), GitHub release `build-<run>`
   with `ramasse-vite.apk` and `version.json` (read by the « Mise à jour » button: without a versionCode bump, phones see nothing new).

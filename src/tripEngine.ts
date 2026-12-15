@@ -38,6 +38,7 @@ export const REF_MS = 9 * 1000; // fixes come every 3 s: speed without a GPS spe
 export const PATH_MAX_POINTS = 1500;
 export const PROBE_MS = 3 * 60 * 1000; // precise GPS this long to check a possible departure
 export const PROBE_COOLDOWN_MS = 5 * 60 * 1000;
+export const PROBE_STILL_COOLDOWN_MS = 60 * 1000; // after a check that quickly proved the vehicle is still there
 export const MIN_TRIP_M = 500;
 export const MIN_TRIP_MS = 90 * 1000;
 
@@ -332,21 +333,27 @@ export function finalizeIfStale(state: EngineState, now: number): { state: Engin
 }
 
 /** A short burst of precise GPS, asked when a parked phone seems to have left. */
-export type Probe = { until: number; lat: number; lng: number };
+export type Probe = { until: number; lat: number; lng: number; still?: boolean };
 
 /**
  * While parked the phone only gets coarse positions, sometimes too coarse to start a trip.
  * If one of them is away from the parked spot (beyond its own error), ask for precise GPS for
- * a few minutes: it either confirms the drive or shows the phone is still there.
+ * a few minutes: it either confirms the drive or shows the phone is still there (then stop at once,
+ * to save the battery and be ready for the real departure).
  */
 export function nextProbe(state: EngineState, prev: Probe | null, newest: Pt, now: number): Probe | null {
   if (state.active) return null;
-  if (prev && now < prev.until) return prev;
   const spot = state.anchor ?? state.last;
+  const away = spot ? haversine(spot.lat, spot.lng, newest.lat, newest.lng) : 0;
+  if (prev && now < prev.until) {
+    const still = spot && (newest.acc ?? 999) <= 30 && away <= 60 && (newest.speed ?? 0) < MOVING_SPEED;
+    return still ? { ...prev, until: now, still: true } : prev;
+  }
   if (!spot) return prev;
   const error = newest.acc ?? 0;
-  if (haversine(spot.lat, spot.lng, newest.lat, newest.lng) < Math.max(100, error)) return prev;
+  if (away < Math.max(100, error)) return prev;
   // Nothing found last time: wait a bit, unless the phone is now clearly somewhere else.
-  if (prev && now - prev.until < PROBE_COOLDOWN_MS && haversine(prev.lat, prev.lng, newest.lat, newest.lng) < Math.max(500, error)) return prev;
+  const cooldown = prev?.still ? PROBE_STILL_COOLDOWN_MS : PROBE_COOLDOWN_MS;
+  if (prev && now - prev.until < cooldown && haversine(prev.lat, prev.lng, newest.lat, newest.lng) < Math.max(500, error)) return prev;
   return { until: now + PROBE_MS, lat: newest.lat, lng: newest.lng };
 }

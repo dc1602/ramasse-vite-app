@@ -96,7 +96,16 @@ export function processPoints(points: Pt[]): void {
 
 /* ---------- battery mode: coarse positions while parked, precise GPS while driving ---------- */
 
-type GpsMode = 'trip' | 'idle';
+/** 'day' = parked during work hours (departures seen faster), 'idle' = parked the rest of the time. */
+type GpsMode = 'trip' | 'day' | 'idle';
+
+const WORK_START_H = 6;
+const WORK_END_H = 20;
+
+function workHours(): boolean {
+  const h = new Date().getHours();
+  return h >= WORK_START_H && h < WORK_END_H;
+}
 
 const FOREGROUND_SERVICE = {
   notificationTitle: 'Ramasse Vite · suivi actif',
@@ -115,7 +124,8 @@ function optionsFor(mode: GpsMode): Location.LocationTaskOptions {
   return mode === 'trip'
     ? // 3 s: the route on the map follows the streets (about 40 m between points in town). 0 m: positions keep coming once parked, so the stop is seen.
       { ...common, accuracy: Location.Accuracy.High, timeInterval: 3000, distanceInterval: 0 }
-    : { ...common, accuracy: Location.Accuracy.Balanced, timeInterval: 60000, distanceInterval: 100 };
+    : // 0 m here too: a parked phone must keep receiving positions, else it would not notice that it is 6 h or 20 h.
+      { ...common, accuracy: Location.Accuracy.Balanced, timeInterval: mode === 'day' ? 15000 : 60000, distanceInterval: 0 };
 }
 
 export function batterySaverOn(): boolean {
@@ -124,7 +134,8 @@ export function batterySaverOn(): boolean {
 
 function desiredMode(): GpsMode {
   const probe = getSetting<Probe | null>('gpsProbe', null);
-  return !batterySaverOn() || getActiveTrip() || (probe && Date.now() < probe.until) ? 'trip' : 'idle';
+  if (!batterySaverOn() || getActiveTrip() || (probe && Date.now() < probe.until)) return 'trip';
+  return workHours() ? 'day' : 'idle';
 }
 
 /**

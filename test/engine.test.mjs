@@ -301,5 +301,13 @@ const toLine = ([x, y]) => Math.min(...line.slice(1).map(([bx, by], i) => { cons
 let worst = 0;
 for (let m = 400; m < 3600; m += 5) worst = Math.max(worst, toLine(corner(m)));
 ok(worst <= 15, `route stays within 15 m of the streets (worst ${Math.round(worst)} m)`);
+// 28) The GPS check stops as soon as precise GPS shows the truck is still there, and can start again a minute later
+const gpsAt = (m, speed) => ({ ...at(m, 8), speed });
+const ended = E.nextProbe(parkedState, probe, gpsAt(15, 0), t24 + 8e3);
+ok(ended.until === t24 + 8e3, 'GPS check ends early when the truck has not moved');
+ok(E.nextProbe(parkedState, probe, gpsAt(40, 5), t24 + 8e3) === probe, 'GPS check goes on when the truck is pulling away');
+ok(E.nextProbe(parkedState, probe, at(650, 400), t24 + 8e3) === probe, 'GPS check goes on until precise GPS comes');
+ok(E.nextProbe(parkedState, ended, at(200, 60), t24 + 30e3) === ended, 'no new check within a minute');
+ok(E.nextProbe(parkedState, ended, at(200, 60), t24 + 70e3) !== ended, 'a real departure is checked again after a minute');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

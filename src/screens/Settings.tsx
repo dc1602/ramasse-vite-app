@@ -238,7 +238,7 @@ export function SettingsScreen({ tick }: Nav) {
           <Row title="Batterie" sub="Choisissez « Sans restriction »." right={<Btn small kind="light" label="Régler" onPress={openBatterySettings} />} />
           <Row
             title="Économie de batterie"
-            sub="À l’arrêt, position approximative seulement ; GPS précis dès que vous roulez."
+            sub="À l’arrêt, position approximative seulement, vérifiée plus souvent de 6 h à 20 h ; GPS précis dès que vous roulez."
             right={<Switch value={saver} onValueChange={toggleSaver} trackColor={{ true: C.orange, false: C.inputBorder }} thumbColor={C.white} accessibilityLabel="Économie de batterie" />}
           />
           <Row
