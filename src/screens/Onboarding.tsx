@@ -167,9 +167,6 @@ export function OnboardingScreen({ onDone }: { onDone: () => void }) {
                   }}
                 >
                   <Text style={{ fontFamily: F.cond800, fontSize: 22, textTransform: 'uppercase', color: C.black }}>{d.name}</Text>
-                  <Text style={{ fontFamily: F.regular, fontSize: 12, color: on ? C.black : C.muted }}>
-                    {d.company.replace('Ramasse Vite ', '')}
-                  </Text>
                 </Pressable>
               );
             })}

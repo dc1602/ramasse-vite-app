@@ -229,7 +229,6 @@ export function SettingsScreen({ tick }: Nav) {
           <Row
             first
             title={driver?.name ?? 'Non choisi'}
-            sub={driver?.company}
             right={<Btn small kind="light" label={changingDriver ? 'Fermer' : 'Changer'} onPress={() => setChangingDriver(!changingDriver)} />}
           />
           {changingDriver ? (

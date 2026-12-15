@@ -94,7 +94,7 @@ export function ReportsScreen({ tick, openClassify }: Nav) {
 
         <Card style={{ padding: 16 }}>
           <Text style={s.label}>
-            {view.driver ? `${view.driver.name} · ${view.driver.company}` : 'Conducteur'} · affaires
+            {view.driver ? view.driver.name : 'Conducteur'} · affaires
           </Text>
           <Text style={{ fontFamily: F.cond800, fontSize: 46, lineHeight: 50, marginTop: 4 }}>{km(stats.businessM)}</Text>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
