@@ -6,7 +6,6 @@ import { getSetting, Place, setSetting } from '../db';
 import { Odometer } from '../report';
 import {
   currentPlace,
-  ensureShopForCompany,
   geocodePlace,
   isTracking,
   locationPermission,
@@ -128,7 +127,6 @@ export function SettingsScreen({ tick }: Nav) {
   const [notif, setNotif] = useState(true);
   const [driverId, setDriverId] = useState<string | null>(getSetting<string | null>('driverId', null));
   const [changingDriver, setChangingDriver] = useState(false);
-  const [shop, setShop] = useState<Place | null>(getSetting<Place | null>('shop', null));
   const year = new Date().getFullYear();
   const driver = driverById(driverId);
 
@@ -136,7 +134,6 @@ export function SettingsScreen({ tick }: Nav) {
     setTracking(await isTracking());
     setLoc(await locationPermission());
     setNotif(await notificationsGranted());
-    setShop(getSetting<Place | null>('shop', null));
   }, []);
 
   useEffect(() => {
@@ -202,12 +199,10 @@ export function SettingsScreen({ tick }: Nav) {
               {DRIVERS.map((d) => (
                 <Pressable
                   key={d.id}
-                  onPress={async () => {
+                  onPress={() => {
                     setSetting('driverId', d.id);
                     setDriverId(d.id);
                     setChangingDriver(false);
-                    await ensureShopForCompany(d.company);
-                    setShop(getSetting<Place | null>('shop', null));
                   }}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: d.id === driverId }}
@@ -228,14 +223,9 @@ export function SettingsScreen({ tick }: Nav) {
           ) : null}
         </Card>
 
-        <SectionTitle>Adresses</SectionTitle>
+        <SectionTitle>Adresse</SectionTitle>
         <Card>
-          <PlaceEditor title="Domicile" settingKey="home" help="Les trajets domicile ↔ atelier sont classés Perso tout seuls. Reste sur ce téléphone." />
-          <Row
-            title="Atelier"
-            sub={shop?.label ?? 'Adresse de l’atelier à venir'}
-            right={<Feather name="lock" size={16} color={C.muted} accessibilityLabel="Adresse fixe" />}
-          />
+          <PlaceEditor title="Domicile" settingKey="home" help="Les trajets qui partent ou arrivent ici sont nommés « Domicile ». Reste sur ce téléphone." />
         </Card>
 
         <SectionTitle>Odomètre {year}</SectionTitle>

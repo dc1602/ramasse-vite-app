@@ -10,7 +10,7 @@ pour déclarer l'usage affaires des pickups.
   quand le téléphone roule à plus de 15 km/h et se termine après 4 minutes d'arrêt.
 - **À classer** : chaque trajet se classe Affaires ou Perso d'un geste (glisser à droite / à gauche), avec un motif
   (Job client, Écocentre, Matériel, Autre).
-- **Domicile ↔ atelier** : classé Perso automatiquement une fois les deux adresses entrées dans Réglages.
+- **Domicile** : les trajets qui partent ou arrivent au domicile (entré dans Réglages) sont nommés « Domicile ».
 - **Rapports** : km affaires, km perso, % d'usage affaires par mois ou par année, registre PDF et export CSV
   à envoyer au comptable. Odomètre du 1er janvier et du 31 décembre dans Réglages.
 - Les données restent sur le téléphone.

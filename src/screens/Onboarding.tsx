@@ -3,8 +3,8 @@ import * as IntentLauncher from 'expo-intent-launcher';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, AppState, Linking, PermissionsAndroid, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { getSetting, setSetting } from '../db';
-import { ensureShopForCompany, locationPermission, LocationPermission, requestAlwaysPermission, startTracking } from '../tracking';
-import { C, DRIVERS, driverById, F } from '../theme';
+import { locationPermission, LocationPermission, requestAlwaysPermission, startTracking } from '../tracking';
+import { C, DRIVERS, F } from '../theme';
 import { BlackHeader, Btn, Card, H1, IconName, Logo, s, SectionTitle } from '../ui';
 
 export const ANDROID_PACKAGE = 'com.ramassevite.trajets';
@@ -120,7 +120,6 @@ export function OnboardingScreen({ onDone }: { onDone: () => void }) {
     setBusy(true);
     try {
       setSetting('driverId', driverId);
-      await ensureShopForCompany(driverById(driverId)?.company);
       await startTracking();
       setSetting('onboarded', true);
       onDone();

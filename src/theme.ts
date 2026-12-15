@@ -40,9 +40,3 @@ export type DriverId = (typeof DRIVERS)[number]['id'];
 export function driverById(id: string | null | undefined) {
   return DRIVERS.find((d) => d.id === id) ?? null;
 }
-
-/** Default shop address per company (used to flag home ↔ shop trips as personal). */
-export const DEFAULT_SHOP: Record<string, string | null> = {
-  'Ramasse Vite Rive-Sud': '248, rue Kéroack, Saint-Bruno-de-Montarville, QC J3V 5S1',
-  'Ramasse Vite Montréal': null,
-};

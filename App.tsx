@@ -13,8 +13,8 @@ import { SettingsScreen } from './src/screens/Settings';
 import { TripDetailScreen } from './src/screens/TripDetail';
 import { TripsScreen } from './src/screens/Trips';
 import type { Nav } from './src/screens/types';
-import { ensureShopForCompany, ensureTracking, fillMissingLabels, finalizeStaleTrip } from './src/tracking';
-import { C, driverById } from './src/theme';
+import { ensureTracking, fillMissingLabels, finalizeStaleTrip } from './src/tracking';
+import { C } from './src/theme';
 import { Tab, TabBar } from './src/ui';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -40,7 +40,6 @@ export default function App() {
     finalizeStaleTrip();
     await ensureTracking();
     bump();
-    await ensureShopForCompany(driverById(getSetting<string | null>('driverId', null))?.company);
     await fillMissingLabels();
     bump();
   }, [bump]);

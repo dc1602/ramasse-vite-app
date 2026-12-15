@@ -110,8 +110,7 @@ function logbookHtml(i: LogbookInput): string {
   <table><thead><tr><th>Date</th><th>Heures</th><th>Départ</th><th>Destination</th><th>Motif</th><th class="n">Km</th></tr></thead>
   <tbody>${rows || '<tr><td colspan="6">Aucun trajet d\'affaires pour cette période.</td></tr>'}</tbody>
   <tfoot><tr><td colspan="5">Total affaires</td><td class="n">${esc(kmNumber(i.stats.businessM))}</td></tr></tfoot></table>
-  <p class="note">Distances mesurées par GPS (application Ramasse Vite). Chaque trajet d'affaires indique la date, la destination, le motif et la distance.
-  Les trajets entre le domicile et l'atelier sont classés comme personnels. Généré le ${esc(shortDate(Date.now()))}.</p>
+  <p class="note">Distances mesurées par GPS (application Ramasse Vite). Chaque trajet d'affaires indique la date, la destination, le motif et la distance. Généré le ${esc(shortDate(Date.now()))}.</p>
   </body></html>`;
 }
 

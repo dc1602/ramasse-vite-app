@@ -3,8 +3,7 @@
  *
  * A background location task (Android foreground service with a permanent notification)
  * receives GPS points and feeds them to the trip engine (tripEngine.ts).
- * Finished trips are saved "à classer", except home ↔ shop trips, which are saved as
- * personal automatically.
+ * Every finished trip is saved "à classer"; the driver classifies it Affaires or Perso.
  *
  * Imported once at the top of index.ts so the task is defined in the global scope
  * (required for background execution and restart after the phone reboots).
@@ -12,11 +11,10 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { emitTripsChanged, getSetting, insertTrip, Place, setSetting, tripsMissingLabels, updateTrip } from './db';
-import { DEFAULT_SHOP } from './theme';
 import { Active, ClosedTrip, EngineState, finalizeIfStale, haversine, Pt, runEngine } from './tripEngine';
 
 export const LOCATION_TASK = 'ramassevite-location-task';
-const PLACE_RADIUS = 250; // m — "at home" / "at the shop"
+const PLACE_RADIUS = 250; // m — "at home"
 
 function near(place: Place | null, lat: number, lng: number): boolean {
   return !!place && haversine(place.lat, place.lng, lat, lng) <= PLACE_RADIUS;
@@ -37,13 +35,7 @@ function saveState(s: EngineState): void {
 function saveClosed(closed: ClosedTrip[]): void {
   if (closed.length === 0) return;
   const home = getSetting<Place | null>('home', null);
-  const shop = getSetting<Place | null>('shop', null);
   for (const c of closed) {
-    const startHome = near(home, c.startLat, c.startLng);
-    const startShop = near(shop, c.startLat, c.startLng);
-    const endHome = near(home, c.endLat, c.endLng);
-    const endShop = near(shop, c.endLat, c.endLng);
-    const commute = (startHome && endShop) || (startShop && endHome);
     insertTrip({
       start_ts: c.startTs,
       end_ts: c.endTs,
@@ -51,13 +43,13 @@ function saveClosed(closed: ClosedTrip[]): void {
       start_lng: c.startLng,
       end_lat: c.endLat,
       end_lng: c.endLng,
-      start_label: startHome ? 'Domicile' : startShop ? 'Atelier' : null,
-      end_label: endHome ? 'Domicile' : endShop ? 'Atelier' : null,
+      start_label: near(home, c.startLat, c.startLng) ? 'Domicile' : null,
+      end_label: near(home, c.endLat, c.endLng) ? 'Domicile' : null,
       distance_m: c.distance,
-      category: commute ? 'personal' : 'unclassified',
+      category: 'unclassified',
       purpose: null,
-      note: commute ? 'Domicile ↔ atelier (classé automatiquement)' : null,
-      auto: commute ? 1 : 0,
+      note: null,
+      auto: 0,
     });
   }
   emitTripsChanged();
@@ -186,22 +178,6 @@ export async function fillMissingLabels(): Promise<void> {
     }
     if (patch.start_label || patch.end_label) updateTrip(t.id, patch);
   }
-}
-
-/**
- * The shop address is fixed per company (not editable in the app).
- * Keeps the saved shop location in step with the driver's company.
- */
-export async function ensureShopForCompany(company: string | null | undefined): Promise<void> {
-  const addr = company ? DEFAULT_SHOP[company] ?? null : null;
-  const cur = getSetting<Place | null>('shop', null);
-  if (!addr) {
-    if (cur) setSetting('shop', null);
-    return;
-  }
-  if (cur && cur.label === addr) return;
-  const place = await geocodePlace(addr);
-  if (place) setSetting('shop', { ...place, label: addr });
 }
 
 export async function geocodePlace(address: string): Promise<Place | null> {
