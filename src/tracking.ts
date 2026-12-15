@@ -12,7 +12,7 @@ import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { emitTripsChanged, getSetting, insertTrip, Place, placeNameAt, setSetting, tripsMissingLabels, updateTrip } from './db';
 import { updateReminder } from './reminder';
-import { Active, ClosedTrip, EngineState, finalizeIfStale, haversine, Pt, runEngine } from './tripEngine';
+import { Active, ClosedTrip, EngineState, endTripNow, finalizeIfStale, haversine, Pt, runEngine } from './tripEngine';
 
 export const LOCATION_TASK = 'ramassevite-location-task';
 const PLACE_RADIUS = 250; // m — "at home"
@@ -83,7 +83,7 @@ function optionsFor(mode: GpsMode): Location.LocationTaskOptions {
     foregroundService: FOREGROUND_SERVICE,
   };
   return mode === 'trip'
-    ? { ...common, accuracy: Location.Accuracy.High, timeInterval: 15000, distanceInterval: 0 } // 0: keep receiving positions once parked, so the stop is seen within ~2 min
+    ? { ...common, accuracy: Location.Accuracy.High, timeInterval: 15000, distanceInterval: 0 } // 0: keep receiving positions once parked, so the stop is seen
     : { ...common, accuracy: Location.Accuracy.Balanced, timeInterval: 60000, distanceInterval: 100 };
 }
 
@@ -110,6 +110,16 @@ export async function syncGpsMode(force = false): Promise<void> {
 
 export function getActiveTrip(): Active | null {
   return getSetting<Active | null>('activeTrip', null);
+}
+
+/** "Terminer" button: end the trip in progress now. Returns false if it was too short to keep. */
+export function stopActiveTrip(): boolean {
+  const { state, closed } = endTripNow(loadState());
+  saveState(state);
+  saveClosed(closed);
+  emitTripsChanged();
+  syncGpsMode().catch(() => {});
+  return closed.length > 0;
 }
 
 /** Close a trip whose last movement is old (called whenever the app comes to the foreground). */

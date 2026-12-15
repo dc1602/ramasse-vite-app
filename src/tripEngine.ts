@@ -16,7 +16,7 @@
 
 export const START_SPEED = 4.2; // m/s ≈ 15 km/h
 export const MOVING_SPEED = 1.5; // m/s
-export const STOP_MS = 2 * 60 * 1000;
+export const STOP_MS = 5 * 60 * 1000; // still for 5 min = trip over
 export const TUNNEL_MAX_MS = 15 * 60 * 1000; // a silent gap longer than this always ends the trip
 export const TUNNEL_MIN_SPEED = 3; // m/s average across the gap = still driving
 export const START_MAX_ACCURACY = 250; // m — coarse positions can start a candidate
@@ -182,6 +182,13 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
   }
 
   return { state: { active, last }, closed };
+}
+
+/** The driver ended the trip by hand: close it now (same rules: tiny or unconfirmed trips are dropped). */
+export function endTripNow(state: EngineState): { state: EngineState; closed: ClosedTrip[] } {
+  const closed: ClosedTrip[] = [];
+  if (state.active) close(state.active, closed);
+  return { state: { active: null, last: state.last }, closed };
 }
 
 /** Close the trip in progress if the phone hasn't moved for STOP_MS (e.g. no GPS points since parking). */

@@ -145,9 +145,30 @@ ok(r.state.active !== null, 'driving off starts a new trip');
 s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
 const c1 = drive(T0 + 60000, home.lat, home.lng, 5000, 13.9);
 const ce = c1[c1.length - 1];
-const coarseParked = Array.from({ length: 12 }, (_, i) => ({ lat: ce.lat + 0.0004, lng: ce.lng, ts: ce.ts + (i + 1) * 15000, speed: null, acc: 160 }));
+const coarseParked = Array.from({ length: 24 }, (_, i) => ({ lat: ce.lat + 0.0004, lng: ce.lng, ts: ce.ts + (i + 1) * 15000, speed: null, acc: 160 }));
 r = E.runEngine(s, [...c1, ...coarseParked]);
 ok(r.closed.length === 1 && r.state.active === null, 'coarse positions while parked end the trip');
+
+// 16) Sitting still 4 min (long wait) keeps one trip; 6 min ends it
+s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
+const w1 = drive(T0 + 60000, home.lat, home.lng, 3000, 13.9);
+const we = w1[w1.length - 1];
+const wait4 = Array.from({ length: 16 }, (_, i) => ({ lat: we.lat, lng: we.lng, ts: we.ts + (i + 1) * 15000, speed: 0, acc: 8 }));
+const w2 = drive(wait4[wait4.length - 1].ts + 10000, we.lat, we.lng, 2000, 13.9);
+r = E.runEngine(s, [...w1, ...wait4, ...w2]);
+ok(r.closed.length === 0 && r.state.active, '4 min still keeps the trip going');
+const w2e = w2[w2.length - 1];
+const wait6 = Array.from({ length: 24 }, (_, i) => ({ lat: w2e.lat, lng: w2e.lng, ts: w2e.ts + (i + 1) * 15000, speed: 0, acc: 8 }));
+r = E.runEngine(r.state, wait6);
+ok(r.closed.length === 1 && r.closed[0].endTs === w2e.ts, '6 min still ends it, at the arrival time');
+
+// 17) Manual stop: ends the trip now; a tiny one is dropped
+s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
+r = E.runEngine(s, drive(T0 + 60000, home.lat, home.lng, 4000, 13.9));
+r = E.endTripNow(r.state);
+ok(r.closed.length === 1 && r.state.active === null && Math.abs(r.closed[0].distance - 4000) < 300, 'manual stop saves the trip');
+r = E.endTripNow(E.runEngine(s, drive(T0 + 60000, home.lat, home.lng, 200, 13.9)).state);
+ok(r.closed.length === 0 && r.state.active === null, 'manual stop of a tiny move saves nothing');
 
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);
