@@ -5,6 +5,10 @@ name: Build Android APK
 on:
   push:
     branches: [main]
+    # Documentation and the map server don't change the app: no new APK for them.
+    paths-ignore:
+      - '**/*.md'
+      - 'server/**'
   workflow_dispatch:
 
 permissions:

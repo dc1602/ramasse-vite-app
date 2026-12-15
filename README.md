@@ -13,7 +13,11 @@ pour déclarer l'usage affaires des pickups.
 - **Domicile** : les trajets qui partent ou arrivent au domicile (entré dans Réglages) sont nommés « Domicile ».
 - **Rapports** : km affaires, km perso, % d'usage affaires par mois ou par année, registre PDF et export CSV
   à envoyer au comptable. Odomètre du 1er janvier et du 31 décembre dans Réglages.
-- Les données restent sur le téléphone.
+- **Classer en lot**, **lieux nommés**, **trajet oublié** (saisi à la main), **fusion** de deux trajets,
+  **rappel du soir** à 20 h s'il reste des trajets à classer.
+- **Carte des associés** (optionnelle) : chaque associé peut partager sa position en direct avec les autres.
+  Désactivée par défaut ; elle demande le code d'équipe (jamais dans ce dépôt). Seule la dernière position est gardée.
+- Les trajets restent sur le téléphone. Seule la position partagée (si activée) passe par le serveur de l'équipe.
 
 ## Code
 
@@ -21,7 +25,11 @@ pour déclarer l'usage affaires des pickups.
 - `src/tracking.ts` : tâche de localisation en arrière-plan, permissions, adresses.
 - `src/db.ts` : base SQLite locale.
 - `src/report.ts` : statistiques, registre PDF, CSV.
-- `src/screens/*` : écrans (Activation, Trajets, Classer, Trajet, Rapports, Réglages).
+- `src/share.ts` : carte des associés (partage de position, code d'équipe).
+- `src/screens/*` : écrans (Activation, Trajets, Classer, En lot, Trajet oublié, Trajet, Carte, Rapports, Réglages).
+- `server/` : fonction Neon de la carte (voir `server/README.md`).
+
+Pour travailler sur le projet avec Claude Code : voir `CLAUDE.md`.
 
 ## Construire l'APK
 
