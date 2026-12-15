@@ -70,7 +70,7 @@ function logbookHtml(i: LogbookInput): string {
         <td>${esc(time(t.start_ts))} – ${esc(time(t.end_ts))}</td>
         <td>${esc(t.start_label ?? '')}</td>
         <td>${esc(t.end_label ?? '')}</td>
-        <td>${esc(purposeLabel(t.purpose))}${t.note ? ` — ${esc(t.note)}` : ''}</td>
+        <td>${esc(purposeLabel(t.purpose))}${t.note ? ` — ${esc(t.note)}` : ''}${t.source === 'manual' ? ' <i>(saisi à la main)</i>' : ''}</td>
         <td class="n">${esc(kmNumber(t.distance_m))}</td>
       </tr>`,
     )
@@ -122,7 +122,8 @@ export async function shareLogbookPdf(i: LogbookInput): Promise<void> {
 const csvCell = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
 export async function shareCsv(trips: Trip[], fileName: string): Promise<void> {
-  const header = ['Date', 'Début', 'Fin', 'Durée', 'Départ', 'Destination', 'Km', 'Catégorie', 'Motif', 'Note'];
+  const header = ['Date', 'Début', 'Fin', 'Durée', 'Départ', 'Destination', 'Km', 'Catégorie', 'Motif', 'Note', 'Source'];
+  const src = (t: Trip) => (t.source === 'manual' ? 'Saisi à la main' : t.source === 'merged' ? 'GPS (fusionné)' : 'GPS');
   const cat = (t: Trip) => (t.category === 'business' ? 'Affaires' : t.category === 'personal' ? 'Personnel' : 'À classer');
   const lines = [...trips]
     .sort((a, b) => a.start_ts - b.start_ts)
@@ -138,6 +139,7 @@ export async function shareCsv(trips: Trip[], fileName: string): Promise<void> {
         cat(t),
         t.category === 'business' ? purposeLabel(t.purpose) : '',
         t.note ?? '',
+        src(t),
       ]
         .map(csvCell)
         .join(';'),

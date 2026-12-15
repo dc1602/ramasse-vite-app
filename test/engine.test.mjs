@@ -65,5 +65,35 @@ r = E.runEngine(s, drive(T0 + 60000, home.lat, home.lng, 350, 6));
 r = E.finalizeIfStale(r.state, T0 + 3600e3);
 ok(r.closed.length === 0, 'very short move discarded');
 
+
+// 7) Battery mode: parked 2 h, first coarse Wi-Fi point 800 m away (no speed), then precise GPS → confirmed trip
+s = { active: null, last: { ...home, ts: T0, speed: null, acc: 40 } };
+const coarse = { lat: home.lat, lng: home.lng + 800 / M_PER_DEG_LNG, ts: T0 + 2 * 3600e3, speed: null, acc: 90 };
+r = E.runEngine(s, [coarse]);
+ok(r.state.active && r.state.active.confirmed === false, 'coarse departure starts an unconfirmed candidate');
+pts = drive(coarse.ts, coarse.lat, coarse.lng, 9000, 13.9);
+r = E.runEngine(r.state, pts);
+ok(r.state.active && r.state.active.confirmed === true, 'precise GPS confirms the drive');
+r = E.finalizeIfStale(r.state, pts[pts.length - 1].ts + 3600e3);
+ok(r.closed.length === 1 && Math.abs(r.closed[0].distance - 9800) < 400, `battery-mode trip ≈ 9,8 km (got ${r.closed[0]?.distance} m)`);
+ok(r.closed[0].startTs < coarse.ts && r.closed[0].startTs > coarse.ts - 5 * 60e3, 'start time estimated just before the first coarse point');
+
+// 8) Phantom trip: Wi-Fi position jumps 450 m while parked, then GPS shows the phone never moved
+s = { active: null, last: { ...home, ts: T0, speed: null, acc: 40 } };
+const jump = { lat: home.lat + 450 / 111320, lng: home.lng, ts: T0 + 2 * 3600e3, speed: null, acc: 120 };
+const still = Array.from({ length: 30 }, (_, i) => ({ lat: home.lat + (i % 2) * 0.00003, lng: home.lng, ts: jump.ts + (i + 1) * 15000, speed: 0, acc: 9 }));
+r = E.runEngine(s, [jump, ...still]);
+r = E.finalizeIfStale(r.state, jump.ts + 3600e3);
+ok(r.closed.length === 0, 'Wi-Fi jump while parked creates no trip');
+
+// 9) Coarse jitter smaller than the error margin does not start anything
+s = { active: null, last: { ...home, ts: T0, speed: null, acc: 200 } };
+r = E.runEngine(s, [{ lat: home.lat + 320 / 111320, lng: home.lng, ts: T0 + 3600e3, speed: null, acc: 180 }]);
+ok(r.state.active === null, 'jump within the combined position error is ignored');
+
+// 10) Old saved state without the confirmed field still closes normally
+r = E.finalizeIfStale({ active: { startTs: T0, startLat: home.lat, startLng: home.lng, lastTs: T0 + 600e3, lastLat: home.lat, lastLng: home.lng + 0.05, lastMovingTs: T0 + 600e3, distance: 4000 }, last: null }, T0 + 3600e3);
+ok(r.closed.length === 1, 'trip saved by an older version is still kept');
+
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

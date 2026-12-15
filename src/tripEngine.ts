@@ -1,13 +1,22 @@
 /**
  * Pure trip-detection state machine (no Expo imports, so it can be unit-tested).
- *  - A trip starts when the phone moves at driving speed (≥ 15 km/h).
+ *  - A trip starts when the phone moves at driving speed (≥ 15 km/h), or is found
+ *    more than 300 m away from where it was parked.
  *  - It ends when the phone has not moved for STOP_MS (parked, at a client, at home).
+ *  - A trip is only kept once driving is confirmed (a GPS speed or a fast segment):
+ *    this rejects "phantom trips" caused by a Wi-Fi position jumping while parked.
+ *
+ * Battery mode: while parked the app asks for coarse Wi-Fi/cell positions only
+ * (accuracy often 30–200 m). Those can start a trip candidate; the precise GPS
+ * points that follow confirm it and measure the distance.
  */
 
 export const START_SPEED = 4.2; // m/s ≈ 15 km/h
 export const MOVING_SPEED = 1.5; // m/s
 export const STOP_MS = 4 * 60 * 1000;
-export const MAX_ACCURACY = 60; // m
+export const START_MAX_ACCURACY = 250; // m — coarse positions can start a candidate
+export const TRACK_MAX_ACCURACY = 100; // m — positions used to measure distance
+export const DEPART_DISTANCE = 300; // m away from the parked spot = we left
 export const MAX_SEGMENT_SPEED = 70; // m/s (GPS jumps)
 export const MIN_TRIP_M = 500;
 export const MIN_TRIP_MS = 90 * 1000;
@@ -23,6 +32,8 @@ export type Active = {
   lastLng: number;
   lastMovingTs: number;
   distance: number;
+  /** Driving confirmed (GPS speed or fast segment). Older saved states have no field = confirmed. */
+  confirmed?: boolean;
 };
 
 export type EngineState = { active: Active | null; last: Pt | null };
@@ -47,6 +58,7 @@ export function haversine(lat1: number, lng1: number, lat2: number, lng2: number
 }
 
 function close(a: Active, out: ClosedTrip[]): void {
+  if (a.confirmed === false) return; // never confirmed: phantom trip, drop it
   if (a.distance < MIN_TRIP_M || a.lastTs - a.startTs < MIN_TRIP_MS) return;
   out.push({
     startTs: a.startTs,
@@ -59,6 +71,13 @@ function close(a: Active, out: ClosedTrip[]): void {
   });
 }
 
+/** A point "proves" driving: reported GPS speed, or a fast segment longer than the position error. */
+function provesDriving(p: Pt, d: number, dtSec: number): boolean {
+  if (p.speed != null && p.speed >= START_SPEED && (p.acc == null || p.acc <= TRACK_MAX_ACCURACY)) return true;
+  const minSegment = Math.max(100, 2 * (p.acc ?? 0));
+  return d >= minSegment && dtSec > 0 && d / dtSec >= START_SPEED;
+}
+
 export function runEngine(state: EngineState, input: Pt[]): { state: EngineState; closed: ClosedTrip[] } {
   const points = input.filter((p) => isFinite(p.lat) && isFinite(p.lng) && isFinite(p.ts)).sort((a, b) => a.ts - b.ts);
   let active: Active | null = state.active ? { ...state.active } : null;
@@ -66,7 +85,7 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
   const closed: ClosedTrip[] = [];
 
   for (const p of points) {
-    if (p.acc != null && p.acc > MAX_ACCURACY) continue;
+    if (p.acc != null && p.acc > START_MAX_ACCURACY) continue;
     if (last && p.ts <= last.ts) continue; // duplicate / out of order
 
     if (active) {
@@ -75,9 +94,11 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
         close(active, closed);
         active = null;
       } else {
+        if (p.acc != null && p.acc > TRACK_MAX_ACCURACY) continue; // too coarse to measure distance
         const d = haversine(active.lastLat, active.lastLng, p.lat, p.lng);
         const dt = Math.max(1, (p.ts - active.lastTs) / 1000);
         if (d / dt > MAX_SEGMENT_SPEED) continue; // GPS jump
+        if (!active.confirmed && provesDriving(p, d, dt)) active.confirmed = true;
         active.distance += d;
         active.lastTs = p.ts;
         active.lastLat = p.lat;
@@ -95,19 +116,25 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
     }
 
     // No trip in progress: does this point start one?
-    let driving = p.speed != null && p.speed >= START_SPEED;
+    const goodFix = p.acc == null || p.acc <= TRACK_MAX_ACCURACY;
+    let driving = goodFix && p.speed != null && p.speed >= START_SPEED;
     let fromLast = 0;
+    let dt = 0;
     if (last) {
       fromLast = haversine(last.lat, last.lng, p.lat, p.lng);
-      const dt = (p.ts - last.ts) / 1000;
-      if (!driving && dt > 0 && dt < 600 && fromLast >= 300 && fromLast / dt >= START_SPEED) driving = true;
+      dt = (p.ts - last.ts) / 1000;
+      const errorMargin = (p.acc ?? 0) + (last.acc ?? 0);
+      const left = fromLast >= Math.max(DEPART_DISTANCE, errorMargin);
+      // Far from the parked spot: either fast, or after a long silence (no updates while parked).
+      if (!driving && dt > 0 && left && (dt >= 600 || fromLast / dt >= START_SPEED)) driving = true;
     }
     if (driving) {
-      const fromStop = last !== null && fromLast < 2000;
+      const fromStop = last !== null && fromLast < 3000;
       const startLat = fromStop && last ? last.lat : p.lat;
       const startLng = fromStop && last ? last.lng : p.lng;
       const est = fromStop ? Math.round((fromLast / Math.max(p.speed ?? 0, 8)) * 1000) : 0;
       const startTs = fromStop && last ? Math.max(last.ts, p.ts - est) : p.ts;
+      const confirmed = goodFix && p.speed != null && p.speed >= START_SPEED;
       active = {
         startTs,
         startLat,
@@ -117,6 +144,7 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
         lastLng: p.lng,
         lastMovingTs: p.ts,
         distance: fromStop ? fromLast : 0,
+        confirmed,
       };
     }
     last = p;

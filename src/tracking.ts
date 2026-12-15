@@ -10,7 +10,8 @@
  */
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { emitTripsChanged, getSetting, insertTrip, Place, setSetting, tripsMissingLabels, updateTrip } from './db';
+import { emitTripsChanged, getSetting, insertTrip, Place, placeNameAt, setSetting, tripsMissingLabels, updateTrip } from './db';
+import { updateReminder } from './reminder';
 import { Active, ClosedTrip, EngineState, finalizeIfStale, haversine, Pt, runEngine } from './tripEngine';
 
 export const LOCATION_TASK = 'ramassevite-location-task';
@@ -43,8 +44,8 @@ function saveClosed(closed: ClosedTrip[]): void {
       start_lng: c.startLng,
       end_lat: c.endLat,
       end_lng: c.endLng,
-      start_label: near(home, c.startLat, c.startLng) ? 'Domicile' : null,
-      end_label: near(home, c.endLat, c.endLng) ? 'Domicile' : null,
+      start_label: near(home, c.startLat, c.startLng) ? 'Domicile' : placeNameAt(c.startLat, c.startLng),
+      end_label: near(home, c.endLat, c.endLng) ? 'Domicile' : placeNameAt(c.endLat, c.endLng),
       distance_m: c.distance,
       category: 'unclassified',
       purpose: null,
@@ -53,6 +54,7 @@ function saveClosed(closed: ClosedTrip[]): void {
     });
   }
   emitTripsChanged();
+  updateReminder().catch(() => {});
 }
 
 export function processPoints(points: Pt[]): void {
@@ -60,6 +62,50 @@ export function processPoints(points: Pt[]): void {
   saveState(state);
   setSetting('lastFixTs', Date.now());
   saveClosed(closed);
+}
+
+/* ---------- battery mode: coarse positions while parked, precise GPS while driving ---------- */
+
+type GpsMode = 'trip' | 'idle';
+
+const FOREGROUND_SERVICE = {
+  notificationTitle: 'Ramasse Vite · suivi actif',
+  notificationBody: 'Vos trajets sont enregistrés automatiquement.',
+  notificationColor: '#F97316',
+  killServiceOnDestroy: false,
+};
+
+function optionsFor(mode: GpsMode): Location.LocationTaskOptions {
+  const common = {
+    pausesUpdatesAutomatically: false,
+    activityType: Location.ActivityType.AutomotiveNavigation,
+    showsBackgroundLocationIndicator: false,
+    foregroundService: FOREGROUND_SERVICE,
+  };
+  return mode === 'trip'
+    ? { ...common, accuracy: Location.Accuracy.High, timeInterval: 15000, distanceInterval: 30 }
+    : { ...common, accuracy: Location.Accuracy.Balanced, timeInterval: 60000, distanceInterval: 100 };
+}
+
+export function batterySaverOn(): boolean {
+  return getSetting('batterySaver', true);
+}
+
+function desiredMode(): GpsMode {
+  return !batterySaverOn() || getActiveTrip() ? 'trip' : 'idle';
+}
+
+/** Switch the GPS request between parked and driving modes when needed. Safe to call often. */
+export async function syncGpsMode(force = false): Promise<void> {
+  const want = desiredMode();
+  if (!force && getSetting<GpsMode | null>('gpsMode', null) === want) return;
+  try {
+    if (!(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK))) return;
+    await Location.startLocationUpdatesAsync(LOCATION_TASK, optionsFor(want)); // updates the running request
+    setSetting('gpsMode', want);
+  } catch {
+    // Keep the current mode; we'll try again with the next position.
+  }
 }
 
 export function getActiveTrip(): Active | null {
@@ -71,6 +117,7 @@ export function finalizeStaleTrip(now = Date.now()): void {
   const { state, closed } = finalizeIfStale(loadState(), now);
   if (closed.length || state.active === null) saveState(state);
   saveClosed(closed);
+  syncGpsMode().catch(() => {});
 }
 
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, async ({ data, error }) => {
@@ -85,6 +132,7 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, 
         acc: l.coords.accuracy,
       })),
     );
+    await syncGpsMode();
   } catch {
     // Never let the background task crash.
   }
@@ -117,21 +165,13 @@ export async function isTracking(): Promise<boolean> {
 }
 
 export async function startTracking(): Promise<void> {
-  if (await isTracking()) return;
-  await Location.startLocationUpdatesAsync(LOCATION_TASK, {
-    accuracy: Location.Accuracy.High,
-    timeInterval: 15000,
-    distanceInterval: 30,
-    pausesUpdatesAutomatically: false,
-    activityType: Location.ActivityType.AutomotiveNavigation,
-    showsBackgroundLocationIndicator: false,
-    foregroundService: {
-      notificationTitle: 'Ramasse Vite · suivi actif',
-      notificationBody: 'Vos trajets sont enregistrés automatiquement.',
-      notificationColor: '#F97316',
-      killServiceOnDestroy: false,
-    },
-  });
+  if (await isTracking()) {
+    await syncGpsMode();
+    return;
+  }
+  const mode = desiredMode();
+  await Location.startLocationUpdatesAsync(LOCATION_TASK, optionsFor(mode));
+  setSetting('gpsMode', mode);
 }
 
 /** Restart tracking if it should be on (after an update, a crash, a reboot…). Must run with the app in the foreground. */
@@ -171,10 +211,10 @@ export async function fillMissingLabels(): Promise<void> {
   for (const t of trips) {
     const patch: { start_label?: string; end_label?: string } = {};
     if (!t.start_label && t.start_lat != null && t.start_lng != null) {
-      patch.start_label = (await addressFor(t.start_lat, t.start_lng)) ?? 'Adresse inconnue';
+      patch.start_label = placeNameAt(t.start_lat, t.start_lng) ?? (await addressFor(t.start_lat, t.start_lng)) ?? 'Adresse inconnue';
     }
     if (!t.end_label && t.end_lat != null && t.end_lng != null) {
-      patch.end_label = (await addressFor(t.end_lat, t.end_lng)) ?? 'Adresse inconnue';
+      patch.end_label = placeNameAt(t.end_lat, t.end_lng) ?? (await addressFor(t.end_lat, t.end_lng)) ?? 'Adresse inconnue';
     }
     if (patch.start_label || patch.end_label) updateTrip(t.id, patch);
   }

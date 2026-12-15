@@ -1,11 +1,14 @@
 import { Feather } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { getSetting, Place, setSetting } from '../db';
+import { ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { deletePlace, getSetting, listPlaces, NamedPlace, Place, setSetting } from '../db';
+import { reminderOn, updateReminder } from '../reminder';
 import { Odometer } from '../report';
 import {
+  batterySaverOn,
   currentPlace,
+  syncGpsMode,
   geocodePlace,
   isTracking,
   locationPermission,
@@ -127,6 +130,9 @@ export function SettingsScreen({ tick }: Nav) {
   const [notif, setNotif] = useState(true);
   const [driverId, setDriverId] = useState<string | null>(getSetting<string | null>('driverId', null));
   const [changingDriver, setChangingDriver] = useState(false);
+  const [saver, setSaver] = useState<boolean>(batterySaverOn());
+  const [reminder, setReminder] = useState<boolean>(reminderOn());
+  const [places, setPlaces] = useState<NamedPlace[]>(() => listPlaces());
   const year = new Date().getFullYear();
   const driver = driverById(driverId);
 
@@ -141,6 +147,28 @@ export function SettingsScreen({ tick }: Nav) {
     const sub = AppState.addEventListener('change', (st) => st === 'active' && refresh());
     return () => sub.remove();
   }, [refresh, tick]);
+
+  useEffect(() => {
+    setPlaces(listPlaces());
+  }, [tick]);
+
+  const toggleSaver = (on: boolean) => {
+    setSetting('batterySaver', on);
+    setSaver(on);
+    syncGpsMode(true);
+  };
+
+  const toggleReminder = (on: boolean) => {
+    setSetting('reminder', on);
+    setReminder(on);
+    updateReminder().catch(() => {});
+  };
+
+  const removePlace = (p: NamedPlace) =>
+    Alert.alert(`Supprimer « ${p.name} » ?`, 'Les trajets déjà nommés gardent ce nom ; les prochains afficheront l’adresse.', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Supprimer', style: 'destructive', onPress: () => deletePlace(p.id) },
+    ]);
 
   const restart = async () => {
     try {
@@ -184,6 +212,16 @@ export function SettingsScreen({ tick }: Nav) {
           />
           <Row title="Notification de suivi" right={notif ? <Ok label="Permise" /> : <Btn small label="Corriger" onPress={() => Linking.openSettings()} />} />
           <Row title="Batterie" sub="Choisissez « Sans restriction »." right={<Btn small kind="light" label="Régler" onPress={openBatterySettings} />} />
+          <Row
+            title="Économie de batterie"
+            sub="À l’arrêt, position approximative seulement ; GPS précis dès que vous roulez."
+            right={<Switch value={saver} onValueChange={toggleSaver} trackColor={{ true: C.orange, false: C.inputBorder }} thumbColor={C.white} accessibilityLabel="Économie de batterie" />}
+          />
+          <Row
+            title="Rappel du soir"
+            sub="Notification à 18 h 30 s’il reste des trajets à classer."
+            right={<Switch value={reminder} onValueChange={toggleReminder} trackColor={{ true: C.orange, false: C.inputBorder }} thumbColor={C.white} accessibilityLabel="Rappel du soir" />}
+          />
         </Card>
 
         <SectionTitle>Conducteur</SectionTitle>
@@ -226,6 +264,28 @@ export function SettingsScreen({ tick }: Nav) {
         <SectionTitle>Adresse</SectionTitle>
         <Card>
           <PlaceEditor title="Domicile" settingKey="home" help="Les trajets qui partent ou arrivent ici sont nommés « Domicile ». Reste sur ce téléphone." />
+        </Card>
+
+        <SectionTitle>Lieux nommés</SectionTitle>
+        <Card>
+          {places.length === 0 ? (
+            <Text style={[s.small, { padding: 14 }]}>
+              Aucun lieu pour l’instant. Dans un trajet, touchez « Nommer ce lieu » à côté d’une adresse (client, écocentre, fournisseur).
+            </Text>
+          ) : (
+            places.map((p, i) => (
+              <Row
+                key={p.id}
+                first={i === 0}
+                title={p.name}
+                right={
+                  <Pressable onPress={() => removePlace(p)} accessibilityRole="button" accessibilityLabel={`Supprimer ${p.name}`} hitSlop={10} style={{ padding: 6 }}>
+                    <Feather name="trash-2" size={18} color={C.muted} />
+                  </Pressable>
+                }
+              />
+            ))
+          )}
         </Card>
 
         <SectionTitle>Odomètre {year}</SectionTitle>

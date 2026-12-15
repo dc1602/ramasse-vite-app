@@ -2,7 +2,7 @@
   "expo": {
     "name": "Ramasse Vite",
     "slug": "ramasse-vite-trajets",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -13,14 +13,16 @@
     },
     "android": {
       "package": "com.ramassevite.trajets",
-      "versionCode": 5,
+      "versionCode": 6,
       "adaptiveIcon": {
         "backgroundColor": "#141414",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "permissions": ["android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"],
+      "permissions": [
+        "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+      ],
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
@@ -43,6 +45,13 @@
           "imageWidth": 170,
           "resizeMode": "contain",
           "backgroundColor": "#141414"
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#F97316"
         }
       ]
     ]

@@ -9,7 +9,7 @@ import { C, F } from '../theme';
 import { BlackHeader, Btn, Card, H1, Logo, routeLabel, s, SectionTitle, StatTile, TripRow } from '../ui';
 import type { Nav } from './types';
 
-export function TripsScreen({ tick, openTrip, openClassify, goTab }: Nav) {
+export function TripsScreen({ tick, openTrip, openClassify, openBulk, openAddTrip, goTab }: Nav) {
   const [tracking, setTracking] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -121,10 +121,15 @@ export function TripsScreen({ tick, openTrip, openClassify, goTab }: Nav) {
               />
             </View>
             {data.todo.length > 1 ? (
-              <Btn kind="ghost" small label={`Classer les ${data.todo.length} trajets`} iconRight="chevron-right" onPress={openClassify} />
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Btn kind="outline" small label="Un par un" icon="layers" style={{ flex: 1 }} onPress={openClassify} />
+                <Btn kind="outline" small label="En lot" icon="check-square" style={{ flex: 1 }} onPress={openBulk} />
+              </View>
             ) : null}
           </Card>
         ) : null}
+
+        <Btn kind="ghost" small icon="plus" label="Ajouter un trajet oublié" onPress={openAddTrip} style={{ marginTop: 6 }} />
 
         {data.groups.length === 0 ? (
           <Card style={{ padding: 20, marginTop: 12, alignItems: 'center', gap: 8 }}>

@@ -1,11 +1,15 @@
 import { BarlowCondensed_700Bold, BarlowCondensed_800ExtraBold, useFonts } from '@expo-google-fonts/barlow-condensed';
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
+import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, BackHandler, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { getSetting, onTripsChanged } from './src/db';
+import { updateReminder } from './src/reminder';
+import { AddTripScreen } from './src/screens/AddTrip';
+import { BulkScreen } from './src/screens/Bulk';
 import { ClassifyScreen } from './src/screens/Classify';
 import { OnboardingScreen } from './src/screens/Onboarding';
 import { ReportsScreen } from './src/screens/Reports';
@@ -19,7 +23,11 @@ import { Tab, TabBar } from './src/ui';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-type Overlay = { name: 'classify' } | { name: 'trip'; id: number } | null;
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
+});
+
+type Overlay = { name: 'classify' } | { name: 'bulk' } | { name: 'add' } | { name: 'trip'; id: number } | null;
 
 export default function App() {
   const [fontsLoaded] = useFonts({
@@ -42,11 +50,23 @@ export default function App() {
     bump();
     await fillMissingLabels();
     bump();
+    updateReminder().catch(() => {});
   }, [bump]);
 
   useEffect(() => {
     wake();
-    const unsub = onTripsChanged(bump);
+    const unsub = onTripsChanged(() => {
+      bump();
+      updateReminder().catch(() => {});
+    });
+    // Tapping the evening reminder opens the classify screen.
+    const open = () => setOverlay({ name: 'classify' });
+    const notifSub = Notifications.addNotificationResponseReceivedListener(open);
+    Notifications.getLastNotificationResponseAsync()
+      .then((r) => {
+        if (r) open();
+      })
+      .catch(() => {});
     const sub = AppState.addEventListener('change', (st) => st === 'active' && wake());
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') {
@@ -56,6 +76,7 @@ export default function App() {
     }, 20000);
     return () => {
       unsub();
+      notifSub.remove();
       sub.remove();
       clearInterval(timer);
     };
@@ -86,6 +107,8 @@ export default function App() {
     tick,
     openTrip: (id) => setOverlay({ name: 'trip', id }),
     openClassify: () => setOverlay({ name: 'classify' }),
+    openBulk: () => setOverlay({ name: 'bulk' }),
+    openAddTrip: () => setOverlay({ name: 'add' }),
     goTab: (t) => {
       setOverlay(null);
       setTab(t);
@@ -105,6 +128,10 @@ export default function App() {
     );
   } else if (overlay?.name === 'classify') {
     content = <ClassifyScreen {...nav} />;
+  } else if (overlay?.name === 'bulk') {
+    content = <BulkScreen {...nav} />;
+  } else if (overlay?.name === 'add') {
+    content = <AddTripScreen {...nav} />;
   } else if (overlay?.name === 'trip') {
     content = <TripDetailScreen key={overlay.id} {...nav} id={overlay.id} />;
   } else {

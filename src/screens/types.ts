@@ -4,6 +4,8 @@ export type Nav = {
   tick: number;
   openTrip: (id: number) => void;
   openClassify: () => void;
+  openBulk: () => void;
+  openAddTrip: () => void;
   goTab: (t: Tab) => void;
   back: () => void;
 };
