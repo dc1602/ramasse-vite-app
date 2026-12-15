@@ -7,7 +7,7 @@ pour déclarer l'usage affaires des pickups.
 ## Ce que fait l'app
 
 - **Suivi toujours actif** : service Android en arrière-plan (notification permanente). Un trajet commence
-  quand le téléphone roule à plus de 15 km/h et se termine après 4 minutes d'arrêt.
+  quand le téléphone roule à plus de 15 km/h et se termine après 5 minutes immobile, ou quand on touche « Terminer ».
 - **À classer** : chaque trajet se classe Affaires ou Perso d'un geste (glisser à droite / à gauche), avec un motif
   (Job client, Écocentre, Matériel, Autre).
 - **Domicile** : les trajets qui partent ou arrivent au domicile (entré dans Réglages) sont nommés « Domicile ».
