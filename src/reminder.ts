@@ -1,5 +1,5 @@
 /**
- * Evening reminder: one local notification at 18 h 30 when trips are waiting to be classified.
+ * Evening reminder: one local notification at 20 h when trips are waiting to be classified.
  * Rescheduled every time trips change, cancelled when nothing is left to classify.
  */
 import * as Notifications from 'expo-notifications';
@@ -7,8 +7,8 @@ import { Platform } from 'react-native';
 import { getSetting, setSetting, unclassifiedTrips } from './db';
 
 const CHANNEL = 'rappels';
-const HOUR = 18;
-const MINUTE = 30;
+const HOUR = 20;
+const MINUTE = 0;
 
 export function reminderOn(): boolean {
   return getSetting('reminder', true);

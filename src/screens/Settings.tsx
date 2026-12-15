@@ -219,7 +219,7 @@ export function SettingsScreen({ tick }: Nav) {
           />
           <Row
             title="Rappel du soir"
-            sub="Notification à 18 h 30 s’il reste des trajets à classer."
+            sub="Notification à 20 h s’il reste des trajets à classer."
             right={<Switch value={reminder} onValueChange={toggleReminder} trackColor={{ true: C.orange, false: C.inputBorder }} thumbColor={C.white} accessibilityLabel="Rappel du soir" />}
           />
         </Card>
