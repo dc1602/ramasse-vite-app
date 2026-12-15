@@ -70,11 +70,13 @@ is defined at global scope.
 - Start address = `anchor`, the best known parked spot (normally the end of the previous trip). End address = average of
   the fixes in the first minute after the stop. Walking within 150 m of the parked truck neither extends the trip nor
   moves the spot.
+- Fixes 3 s apart: distance and route only advance by steps ≥ 20 m (else GPS noise inflates the km in traffic), speed without
+  a GPS speed is measured over ≥ 9 s (`ref`), and while parked a driving speed only counts once the position follows.
 - Any change here: add a simulation to `test/engine.test.mjs` and keep all tests passing.
 
 ### GPS / battery
 
-- Idle mode: Balanced accuracy, 60 s / 100 m. Trip mode: High accuracy, 10 s, **distanceInterval 0** (needed so the
+- Idle mode: Balanced accuracy, 60 s / 100 m. Trip mode: High accuracy, 3 s (so the route on the map follows the streets), **distanceInterval 0** (needed so the
   stop is seen while parked — with 30 m the trip never closed until the app was opened). Switched from the task via
   `syncGpsMode`. "Économie de batterie" setting can force trip mode always.
 - **expo-location refuses `startLocationUpdatesAsync` with `foregroundService` while the app is in the background**
@@ -129,7 +131,7 @@ rows unused for 7 days are deleted.
 ## Release
 
 - **Every release: bump `expo.version` and `expo.android.versionCode` (must increase) in `app.json`.**
-  Current: 1.2.0 / versionCode 12.
+  Current: 1.2.1 / versionCode 13.
 - Push to `main` → `.github/workflows/android-apk.yml`: `npm ci`, typecheck, engine tests, `expo prebuild`,
   `gradlew assembleRelease` (arm64-v8a, armeabi-v7a), GitHub release `build-<run>`
   with `ramasse-vite.apk` and `version.json` (read by the « Mise à jour » button: without a versionCode bump, phones see nothing new).

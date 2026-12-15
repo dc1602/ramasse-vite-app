@@ -33,7 +33,8 @@ export const PARK_AVERAGE_MS = 60 * 1000; // fixes averaged right after the stop
 export const COARSE_MIN_MS = 45 * 1000; // coarse positions only count when precise ones are missing
 export const COARSE_CONFIRM_M = 800; // m from the start, still growing = really driving
 export const LEFT_ANCHOR_MS = 3 * 60 * 1000; // away on foot this long = the parked spot moved
-export const PATH_STEP_M = 20; // m between two points of the route drawn on the map
+export const PATH_STEP_M = 20; // m between two measured points (distance and route): shorter steps are mostly GPS noise
+export const REF_MS = 9 * 1000; // fixes come every 3 s: speed without a GPS speed is measured over at least this long
 export const PATH_MAX_POINTS = 1500;
 export const PROBE_MS = 3 * 60 * 1000; // precise GPS this long to check a possible departure
 export const PROBE_COOLDOWN_MS = 5 * 60 * 1000;
@@ -76,6 +77,8 @@ export type EngineState = {
   anchor?: Pt | null;
   /** When the phone was first seen away from the anchor without driving. */
   awayTs?: number | null;
+  /** A fix at least REF_MS older than the newest ones, to measure a speed over more than 3 s. */
+  ref?: Pt | null;
 };
 
 export type ClosedTrip = {
@@ -133,7 +136,7 @@ function close(a: Active, out: ClosedTrip[]): Pt | null {
   return { lat: end.lat, lng: end.lng, ts: end.ts, speed: 0, acc: end.acc };
 }
 
-/** Driving speed between two fixes in a row, longer than their position error. */
+/** Driving speed between two fixes, over a distance longer than their position error. */
 function fastSegment(from: Pt | null, p: Pt): boolean {
   if (!from) return false;
   const d = haversine(from.lat, from.lng, p.lat, p.lng);
@@ -149,6 +152,7 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
   let last: Pt | null = state.last;
   let anchor: Pt | null = state.anchor ?? state.last;
   let awayTs: number | null = state.awayTs ?? null;
+  let ref: Pt | null = state.ref ?? state.last;
   const closed: ClosedTrip[] = [];
 
   const finish = (a: Active) => {
@@ -156,14 +160,20 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
     awayTs = null;
     active = null;
   };
+  const seen = (p: Pt) => {
+    last = p;
+    if (!ref || p.ts - ref.ts >= REF_MS) ref = p;
+  };
   const move = (a: Active, p: Pt, d: number) => {
-    a.distance += d;
     a.lastTs = p.ts;
+    a.lastMovingTs = p.ts;
+    a.park = null;
+    // Wait for a real step before measuring: in slow traffic, adding up 3 s steps would mostly add GPS noise.
+    if (d < PATH_STEP_M) return;
+    a.distance += d;
     a.lastLat = p.lat;
     a.lastLng = p.lng;
     a.lastAcc = p.acc;
-    a.lastMovingTs = p.ts;
-    a.park = null;
     a.path = addToPath(a.path, p.lat, p.lng);
   };
 
@@ -182,7 +192,7 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
         const tunnel = goodFix && p.ts - a.lastTs <= TUNNEL_MAX_MS && d >= DEPART_DISTANCE && d / dt >= TUNNEL_MIN_SPEED && d / dt <= MAX_SEGMENT_SPEED;
         if (tunnel) {
           move(a, p, d);
-          last = p;
+          seen(p);
           continue;
         }
         finish(a);
@@ -197,19 +207,19 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
           if (a.confirmed !== false || leaving) {
             a.confirmed = true;
             move(a, p, d);
-            last = p;
+            seen(p);
             continue;
           }
         }
         // It still tells us time passed while parked.
         if (d < (p.acc ?? 0) + 100 && p.ts - a.lastMovingTs > STOP_MS) {
           finish(a);
-          last = p;
+          seen(p);
         }
         continue;
       } else {
         if (d / dt > MAX_SEGMENT_SPEED) continue; // GPS jump
-        const driving = gpsDriving(p) || fastSegment(last, p);
+        const driving = gpsDriving(p) || fastSegment(ref, p);
         if (a.confirmed === false) {
           // Precise GPS shows the phone never left: the first coarse position was wrong.
           const back = Math.min(
@@ -218,7 +228,7 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
           );
           if (back <= Math.max(100, 2 * (p.acc ?? 0)) && !gpsDriving(p)) {
             active = null;
-            last = p;
+            seen(p);
             continue;
           }
           if (gpsDriving(p) || (driving && haversine(a.startLat, a.startLng, p.lat, p.lng) >= DEPART_DISTANCE)) a.confirmed = true;
@@ -227,7 +237,9 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
         const jitter = Math.max(40, (p.acc ?? 20) + (last?.acc ?? 20));
         const moving = (p.speed != null && p.speed >= MOVING_SPEED) || d > jitter;
         const offPark = a.park ? haversine(a.park.lat, a.park.lng, p.lat, p.lng) : 0;
-        if (driving || (moving && (!a.park || offPark > PARK_RADIUS))) {
+        // Parked, a driving speed only counts once the position follows: it is sometimes wrong for one fix.
+        const leftPark = !a.park || offPark > Math.max(PATH_STEP_M, p.acc ?? 20);
+        if ((driving && leftPark) || (moving && (!a.park || offPark > PARK_RADIUS))) {
           move(a, p, d);
         } else {
           a.lastTs = p.ts;
@@ -242,13 +254,15 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
           }
           if (p.ts - a.lastMovingTs > STOP_MS) finish(a);
         }
-        last = p;
+        seen(p);
         continue;
       }
     }
 
     // No trip in progress: does this point start one?
-    let driving = goodFix && gpsDriving(p);
+    const spot = anchor as Pt | null;
+    const offSpot = spot ? haversine(spot.lat, spot.lng, p.lat, p.lng) : Infinity;
+    let driving = goodFix && gpsDriving(p) && offSpot > Math.max(PATH_STEP_M, p.acc ?? 20); // one wrong speed on the spot is not a departure
     if (last) {
       const fromLast = haversine(last.lat, last.lng, p.lat, p.lng);
       const dt = (p.ts - last.ts) / 1000;
@@ -257,7 +271,8 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
       // Far from the parked spot: either fast, or after a long silence (no updates while parked).
       if (!driving && dt > 0 && left && (dt >= 600 || fromLast / dt >= START_SPEED)) driving = true;
     }
-    const spot = anchor as Pt | null;
+    // Phone that reports no speed: fixes 3 s apart are never far from each other, so look over a longer time.
+    if (!driving && goodFix && spot && offSpot >= DEPART_DISTANCE && fastSegment(ref, p)) driving = true;
     if (driving) {
       const fromSpot = spot ? haversine(spot.lat, spot.lng, p.lat, p.lng) : 0;
       const known = spot !== null && last !== null && fromSpot < 3000;
@@ -278,6 +293,7 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
         park: null,
         path: addToPath(addToPath([], startLat, startLng), p.lat, p.lng),
       };
+      ref = p; // confirming without a GPS speed needs new movement, not the same jump counted twice
     } else if (!spot) {
       anchor = p;
     } else {
@@ -296,10 +312,10 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
         }
       }
     }
-    last = p;
+    seen(p);
   }
 
-  return { state: { active, last, anchor, awayTs }, closed };
+  return { state: { active, last, anchor, awayTs, ref }, closed };
 }
 
 /** The driver ended the trip by hand: close it now (same rules: tiny or unconfirmed trips are dropped). */

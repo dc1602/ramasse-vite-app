@@ -251,5 +251,55 @@ const probe = E.nextProbe(parkedState, null, at(650, 400), t24);
 ok(probe && probe.until === t24 + E.PROBE_MS, 'very coarse position away from the truck asks for precise GPS');
 ok(E.nextProbe(parkedState, probe, at(650, 100), probe.until + 60e3) === probe, 'no new check right after one that found nothing');
 ok(E.nextProbe(parkedState, probe, at(1400, 100), probe.until + 60e3) !== probe, 'new check if the phone is clearly elsewhere');
+// 25) Trip mode gives a fix every 3 s. Repeatable GPS noise (about ± 4 m) on a drive described as [seconds, m/s] legs.
+let seed = 1;
+const rnd = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+const gps = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd()) * 4;
+function fixes3s(legs, { noSpeed = false, badSpeed = 0 } = {}) {
+  const res = [];
+  let x = 0;
+  let t = 0;
+  for (const [sec, v] of legs) {
+    for (let k = 0; k < sec; k++) {
+      x += v;
+      t++;
+      if (t % 3 === 0) res.push({ lat: home.lat + gps() / 111320, lng: home.lng + (x + gps()) / M_PER_DEG_LNG, ts: T0 + 600e3 + t * 1000, speed: noSpeed ? null : v === 0 && rnd() < badSpeed ? 4.5 : v, acc: 8 });
+    }
+  }
+  return { pts: res, metres: x };
+}
+// One batch per fix, like the phone.
+function live(points) {
+  let st = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
+  const closed = [];
+  for (const p of points) { const step = E.runEngine(st, [p]); st = step.state; closed.push(...step.closed); }
+  return { closed, state: st };
+}
+let d3 = fixes3s([[60, 13.9], [1200, 2.2], [60, 13.9], [600, 0]]);
+r = live(d3.pts);
+ok(r.closed.length === 1 && Math.abs(r.closed[0].distance / d3.metres - 1) < 0.05, `20 min of slow traffic: GPS noise not counted as distance (got ${r.closed[0]?.distance} m for ${Math.round(d3.metres)} m)`);
+d3 = fixes3s([[600, 12.5], [600, 0]], { noSpeed: true });
+r = live(d3.pts);
+ok(r.closed.length === 1 && Math.abs(r.closed[0].distance / d3.metres - 1) < 0.05, `phone without GPS speed: trip saved (got ${r.closed[0]?.distance} m for ${Math.round(d3.metres)} m)`);
+d3 = fixes3s([[600, 13.9], [900, 0]], { badSpeed: 0.05 });
+r = live(d3.pts);
+ok(r.closed.length === 1 && r.state.active === null && r.closed[0].endTs - (T0 + 1200e3) < 10e3, 'wrong speeds while parked do not keep the trip open');
+
+// 26) Parked, precise GPS jumps 600 m away for 2 min then comes back: no phantom trip
+const bounce = Array.from({ length: 200 }, (_, i) => ({ lat: home.lat + (i >= 40 && i < 80 ? 600 / 111320 : 0) + gps() / 111320, lng: home.lng + gps() / M_PER_DEG_LNG, ts: T0 + 60e3 + i * 3000, speed: i % 2 ? null : 0, acc: 30 }));
+r = live(bounce);
+r = { closed: [...r.closed, ...E.finalizeIfStale(r.state, T0 + 3600e3).closed] };
+ok(r.closed.length === 0, 'GPS jump and return while parked creates no phantom trip');
+
+// 27) The route drawn on the map follows street corners (blocks of 200 m at 40 km/h)
+const corner = (m) => { const leg = Math.floor(m / 200); const rest = m - leg * 200; const e = Math.ceil(leg / 2) * 200; const n = Math.floor(leg / 2) * 200; return leg % 2 ? [e, n + rest] : [e + rest, n]; };
+const blocks = Array.from({ length: 120 }, (_, i) => { const [e, n] = corner((i + 1) * 3 * 11.1); return { lat: home.lat + n / 111320, lng: home.lng + e / M_PER_DEG_LNG, ts: T0 + 600e3 + (i + 1) * 3000, speed: 11.1, acc: 8 }; });
+r = E.endTripNow(live(blocks).state);
+const toXY = ([lat, lng]) => [(lng - home.lng) * M_PER_DEG_LNG, (lat - home.lat) * 111320];
+const line = r.closed[0].path.map(toXY);
+const toLine = ([x, y]) => Math.min(...line.slice(1).map(([bx, by], i) => { const [ax, ay] = line[i]; const l2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1; const k = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / l2)); return Math.hypot(x - ax - k * (bx - ax), y - ay - k * (by - ay)); }));
+let worst = 0;
+for (let m = 400; m < 3600; m += 5) worst = Math.max(worst, toLine(corner(m)));
+ok(worst <= 15, `route stays within 15 m of the streets (worst ${Math.round(worst)} m)`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

@@ -40,6 +40,7 @@ function loadState(): EngineState {
     last: getSetting<Pt | null>('lastPoint', null),
     anchor: getSetting<Pt | null>('anchorPoint', null),
     awayTs: getSetting<number | null>('awayTs', null),
+    ref: getSetting<Pt | null>('refPoint', null),
   };
 }
 
@@ -48,6 +49,7 @@ function saveState(s: EngineState): void {
   setSetting('lastPoint', s.last);
   setSetting('anchorPoint', s.anchor ?? null);
   setSetting('awayTs', s.awayTs ?? null);
+  setSetting('refPoint', s.ref ?? null);
 }
 
 /** Name we already know for this spot: home, a named place, or an address the driver corrected. */
@@ -111,7 +113,8 @@ function optionsFor(mode: GpsMode): Location.LocationTaskOptions {
     foregroundService: FOREGROUND_SERVICE,
   };
   return mode === 'trip'
-    ? { ...common, accuracy: Location.Accuracy.High, timeInterval: 10000, distanceInterval: 0 } // 0: keep receiving positions once parked, so the stop is seen
+    ? // 3 s: the route on the map follows the streets (about 40 m between points in town). 0 m: positions keep coming once parked, so the stop is seen.
+      { ...common, accuracy: Location.Accuracy.High, timeInterval: 3000, distanceInterval: 0 }
     : { ...common, accuracy: Location.Accuracy.Balanced, timeInterval: 60000, distanceInterval: 100 };
 }
 

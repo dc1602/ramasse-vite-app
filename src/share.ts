@@ -11,7 +11,7 @@ import { getSetting, setSetting } from './db';
 
 export const MAP_API = 'https://br-shy-breeze-aqw5czzc-positions.compute.c-8.us-east-1.aws.neon.tech';
 
-const SEND_MOVING_MS = 18 * 1000; // GPS gives a position every 10 s: this sends every second one
+const SEND_MOVING_MS = 18 * 1000; // GPS gives a position every 3 s while driving: this sends one about every 18 s
 const SEND_PARKED_MS = 5 * 60 * 1000;
 const TIMEOUT_MS = 10 * 1000;
 
