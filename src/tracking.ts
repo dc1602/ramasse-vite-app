@@ -83,7 +83,7 @@ function optionsFor(mode: GpsMode): Location.LocationTaskOptions {
     foregroundService: FOREGROUND_SERVICE,
   };
   return mode === 'trip'
-    ? { ...common, accuracy: Location.Accuracy.High, timeInterval: 15000, distanceInterval: 30 }
+    ? { ...common, accuracy: Location.Accuracy.High, timeInterval: 15000, distanceInterval: 0 } // 0: keep receiving positions once parked, so the stop is seen within ~2 min
     : { ...common, accuracy: Location.Accuracy.Balanced, timeInterval: 60000, distanceInterval: 100 };
 }
 

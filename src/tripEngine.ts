@@ -3,6 +3,9 @@
  *  - A trip starts when the phone moves at driving speed (≥ 15 km/h), or is found
  *    more than 300 m away from where it was parked.
  *  - It ends when the phone has not moved for STOP_MS (parked, at a client, at home).
+ *    The trip's end time is the arrival (last movement), not the moment the stop is detected.
+ *  - A gap with no positions (tunnel) does not end the trip if the next position shows
+ *    the vehicle kept driving.
  *  - A trip is only kept once driving is confirmed (a GPS speed or a fast segment):
  *    this rejects "phantom trips" caused by a Wi-Fi position jumping while parked.
  *
@@ -13,7 +16,9 @@
 
 export const START_SPEED = 4.2; // m/s ≈ 15 km/h
 export const MOVING_SPEED = 1.5; // m/s
-export const STOP_MS = 4 * 60 * 1000;
+export const STOP_MS = 2 * 60 * 1000;
+export const TUNNEL_MAX_MS = 15 * 60 * 1000; // a silent gap longer than this always ends the trip
+export const TUNNEL_MIN_SPEED = 3; // m/s average across the gap = still driving
 export const START_MAX_ACCURACY = 250; // m — coarse positions can start a candidate
 export const TRACK_MAX_ACCURACY = 100; // m — positions used to measure distance
 export const DEPART_DISTANCE = 300; // m away from the parked spot = we left
@@ -27,9 +32,12 @@ export type Active = {
   startTs: number;
   startLat: number;
   startLng: number;
+  /** Time of the latest accepted position (moving or not). */
   lastTs: number;
+  /** Position of the latest movement: the arrival point once parked. */
   lastLat: number;
   lastLng: number;
+  /** Time of the latest movement: the arrival time once parked. */
   lastMovingTs: number;
   distance: number;
   /** Driving confirmed (GPS speed or fast segment). Older saved states have no field = confirmed. */
@@ -59,10 +67,11 @@ export function haversine(lat1: number, lng1: number, lat2: number, lng2: number
 
 function close(a: Active, out: ClosedTrip[]): void {
   if (a.confirmed === false) return; // never confirmed: phantom trip, drop it
-  if (a.distance < MIN_TRIP_M || a.lastTs - a.startTs < MIN_TRIP_MS) return;
+  const endTs = Math.min(a.lastTs, a.lastMovingTs);
+  if (a.distance < MIN_TRIP_M || endTs - a.startTs < MIN_TRIP_MS) return;
   out.push({
     startTs: a.startTs,
-    endTs: a.lastTs,
+    endTs,
     startLat: a.startLat,
     startLng: a.startLng,
     endLat: a.lastLat,
@@ -89,22 +98,44 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
     if (last && p.ts <= last.ts) continue; // duplicate / out of order
 
     if (active) {
+      const goodFix = p.acc == null || p.acc <= TRACK_MAX_ACCURACY;
+      const d = haversine(active.lastLat, active.lastLng, p.lat, p.lng);
+      const dt = Math.max(1, (p.ts - active.lastTs) / 1000);
+
       if (p.ts - active.lastTs > STOP_MS) {
-        // No points for a while: the vehicle was parked. Close, then check whether this point starts a new trip.
+        // No positions for a while. Tunnel (still driving far and fast) → continue; otherwise it was parked.
+        const tunnel = goodFix && p.ts - active.lastTs <= TUNNEL_MAX_MS && d >= DEPART_DISTANCE && d / dt >= TUNNEL_MIN_SPEED && d / dt <= MAX_SEGMENT_SPEED;
+        if (tunnel) {
+          active.distance += d;
+          active.lastTs = p.ts;
+          active.lastLat = p.lat;
+          active.lastLng = p.lng;
+          active.lastMovingTs = p.ts;
+          last = p;
+          continue;
+        }
         close(active, closed);
         active = null;
       } else {
-        if (p.acc != null && p.acc > TRACK_MAX_ACCURACY) continue; // too coarse to measure distance
-        const d = haversine(active.lastLat, active.lastLng, p.lat, p.lng);
-        const dt = Math.max(1, (p.ts - active.lastTs) / 1000);
+        if (!goodFix) {
+          // Too coarse to measure distance, but it still tells us time passed while parked.
+          if (d < (p.acc ?? 0) + 100 && p.ts - active.lastMovingTs > STOP_MS) {
+            close(active, closed);
+            active = null;
+            last = p;
+          }
+          continue;
+        }
         if (d / dt > MAX_SEGMENT_SPEED) continue; // GPS jump
         if (!active.confirmed && provesDriving(p, d, dt)) active.confirmed = true;
-        active.distance += d;
+        // Moving = GPS speed, or clearly away from the last movement point (more than the position error).
+        const jitter = Math.max(40, (p.acc ?? 20) + (last?.acc ?? 20));
+        const moving = (p.speed != null && p.speed >= MOVING_SPEED) || d > jitter;
         active.lastTs = p.ts;
-        active.lastLat = p.lat;
-        active.lastLng = p.lng;
-        const speed = p.speed != null && p.speed >= 0 ? p.speed : d / dt;
-        if (speed >= MOVING_SPEED || d > 40) {
+        if (moving) {
+          active.distance += d;
+          active.lastLat = p.lat;
+          active.lastLng = p.lng;
           active.lastMovingTs = p.ts;
         } else if (p.ts - active.lastMovingTs > STOP_MS) {
           close(active, closed);

@@ -95,5 +95,59 @@ ok(r.state.active === null, 'jump within the combined position error is ignored'
 r = E.finalizeIfStale({ active: { startTs: T0, startLat: home.lat, startLng: home.lng, lastTs: T0 + 600e3, lastLat: home.lat, lastLng: home.lng + 0.05, lastMovingTs: T0 + 600e3, distance: 4000 }, last: null }, T0 + 3600e3);
 ok(r.closed.length === 1, 'trip saved by an older version is still kept');
 
+// 11) Arrival with GPS still reporting every 15 s: stop seen within ~2 min, end time = arrival
+s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
+pts = drive(T0 + 60000, home.lat, home.lng, 8000, 13.9);
+const arrive = pts[pts.length - 1];
+const parked = Array.from({ length: 40 }, (_, i) => ({ lat: arrive.lat + ((i % 3) - 1) * 0.00008, lng: arrive.lng, ts: arrive.ts + (i + 1) * 15000, speed: 0, acc: 9 }));
+let closedAt = null;
+let st = s;
+for (const p of [...pts, ...parked]) {
+  const step = E.runEngine(st, [p]);
+  st = step.state;
+  if (step.closed.length && closedAt === null) { closedAt = p.ts; r = step; }
+}
+ok(closedAt !== null && closedAt - arrive.ts <= E.STOP_MS + 20000, `stop detected ${closedAt ? Math.round((closedAt - arrive.ts) / 1000) : '?'} s after arrival`);
+ok(r.closed[0].endTs === arrive.ts, 'end time is the arrival, not the detection');
+ok(Math.abs(r.closed[0].distance - 8000) < 300, `parked jitter not counted (got ${r.closed[0].distance} m)`);
+
+// 12) A 100 s red light does not split the trip
+s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
+const leg1 = drive(T0 + 60000, home.lat, home.lng, 3000, 13.9);
+const l1 = leg1[leg1.length - 1];
+const light = Array.from({ length: 6 }, (_, i) => ({ lat: l1.lat, lng: l1.lng, ts: l1.ts + (i + 1) * 15000, speed: 0, acc: 8 }));
+const leg2 = drive(light[light.length - 1].ts + 10000, l1.lat, l1.lng, 3000, 13.9);
+r = E.runEngine(s, [...leg1, ...light, ...leg2]);
+ok(r.closed.length === 0 && r.state.active, 'red light keeps one trip');
+r = E.finalizeIfStale(r.state, leg2[leg2.length - 1].ts + 10 * 60e3);
+ok(r.closed.length === 1 && Math.abs(r.closed[0].distance - 6000) < 300, `one 6 km trip (got ${r.closed[0]?.distance} m)`);
+
+// 13) Tunnel: no positions for 3 min, then still driving 2 km further → same trip
+s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
+const t1 = drive(T0 + 60000, home.lat, home.lng, 4000, 15);
+const te = t1[t1.length - 1];
+const t2 = drive(te.ts + 180000, te.lat, te.lng + 2700 / M_PER_DEG_LNG, 3000, 15);
+r = E.runEngine(s, [...t1, ...t2]);
+ok(r.closed.length === 0 && r.state.active, 'tunnel does not end the trip');
+r = E.finalizeIfStale(r.state, t2[t2.length - 1].ts + 10 * 60e3);
+ok(r.closed.length === 1 && Math.abs(r.closed[0].distance - 9700) < 400, `tunnel distance kept (got ${r.closed[0]?.distance} m)`);
+
+// 14) Underground garage: no positions for 25 min, then drive off → two trips
+s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
+const g1 = drive(T0 + 60000, home.lat, home.lng, 5000, 13.9);
+const ge = g1[g1.length - 1];
+const g2 = drive(ge.ts + 25 * 60e3, ge.lat, ge.lng, 4000, 13.9);
+r = E.runEngine(s, [...g1, ...g2]);
+ok(r.closed.length === 1 && r.closed[0].endTs === ge.ts, 'long silent stop ends the first trip at arrival');
+ok(r.state.active !== null, 'driving off starts a new trip');
+
+// 15) Only coarse positions while parked still end the trip
+s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
+const c1 = drive(T0 + 60000, home.lat, home.lng, 5000, 13.9);
+const ce = c1[c1.length - 1];
+const coarseParked = Array.from({ length: 12 }, (_, i) => ({ lat: ce.lat + 0.0004, lng: ce.lng, ts: ce.ts + (i + 1) * 15000, speed: null, acc: 160 }));
+r = E.runEngine(s, [...c1, ...coarseParked]);
+ok(r.closed.length === 1 && r.state.active === null, 'coarse positions while parked end the trip');
+
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);
