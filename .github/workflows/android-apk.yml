@@ -52,13 +52,21 @@ jobs:
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
 
-      - name: Name the APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk ramasse-vite.apk
+      # version.json is read by the "Mise à jour" button of the app (src/update.ts).
+      - name: Name the APK and write its version
+        id: app
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk ramasse-vite.apk
+          node -e "const e=require('./app.json').expo;require('fs').writeFileSync('version.json',JSON.stringify({version:e.version,versionCode:e.android.versionCode}))"
+          cat version.json
+          echo "version=$(node -p "require('./app.json').expo.version")" >> "$GITHUB_OUTPUT"
 
       - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Ramasse Vite · build ${{ github.run_number }}
+          name: Ramasse Vite ${{ steps.app.outputs.version }} · build ${{ github.run_number }}
           make_latest: true
-          files: ramasse-vite.apk
+          files: |
+            ramasse-vite.apk
+            version.json

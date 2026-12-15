@@ -1,5 +1,4 @@
 import { Feather } from '@expo/vector-icons';
-import Constants from 'expo-constants';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { deletePlace, getSetting, listPlaces, NamedPlace, Place, setSetting } from '../db';
@@ -23,6 +22,7 @@ import { BlackHeader, Btn, Card, H1, Logo, s, SectionTitle } from '../ui';
 import { notificationsGranted, openBatterySettings } from './Onboarding';
 import { TeamSharingCard } from './TeamSharing';
 import { setSharing, sharingOn } from '../share';
+import { checkForUpdate, installedVersion } from '../update';
 import type { Nav } from './types';
 
 function Row({ title, sub, right, first }: { title: string; sub?: string; right?: React.ReactNode; first?: boolean }) {
@@ -136,6 +136,7 @@ export function SettingsScreen({ tick }: Nav) {
   const [notif, setNotif] = useState(true);
   const [driverId, setDriverId] = useState<string | null>(getSetting<string | null>('driverId', null));
   const [changingDriver, setChangingDriver] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [saver, setSaver] = useState<boolean>(batterySaverOn());
   const [reminder, setReminder] = useState<boolean>(reminderOn());
   const [places, setPlaces] = useState<NamedPlace[]>(() => listPlaces());
@@ -173,6 +174,12 @@ export function SettingsScreen({ tick }: Nav) {
     setSetting('reminder', on);
     setReminder(on);
     updateReminder().catch(() => {});
+  };
+
+  const update = async () => {
+    setChecking(true);
+    await checkForUpdate();
+    setChecking(false);
   };
 
   const removePlace = (p: NamedPlace) =>
@@ -318,7 +325,15 @@ export function SettingsScreen({ tick }: Nav) {
           <Text style={s.small}>Le comptable s’en sert pour calculer le pourcentage d’usage affaires sur l’année.</Text>
         </Card>
 
-        <Text style={[s.small, { textAlign: 'center', marginTop: 20 }]}>Ramasse Vite · version {Constants.expoConfig?.version ?? '1.0.0'}</Text>
+        <SectionTitle>Application</SectionTitle>
+        <Card>
+          <Row
+            first
+            title={`Version ${installedVersion()}`}
+            sub="Vos trajets sont conservés lors d’une mise à jour."
+            right={<Btn small icon="download" label={checking ? 'Vérification…' : 'Mise à jour'} disabled={checking} onPress={update} />}
+          />
+        </Card>
       </View>
     </ScrollView>
   );

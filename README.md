@@ -16,6 +16,7 @@ pour déclarer l'usage affaires des pickups.
   à envoyer au comptable. Odomètre du 1er janvier et du 31 décembre dans Réglages.
 - **Classer en lot**, **lieux nommés**, **trajet oublié** (saisi à la main), **fusion** de deux trajets,
   **rappel du soir** à 20 h s'il reste des trajets à classer.
+- **Mise à jour** : bouton dans Réglages, qui vérifie s'il existe une version plus récente et ouvre le téléchargement.
 - **Carte des associés** (optionnelle) : chaque associé peut partager sa position en direct avec les autres.
   Désactivée par défaut ; elle demande le code d'équipe (jamais dans ce dépôt). Seule la dernière position est gardée.
 - Les trajets restent sur le téléphone. Seule la position partagée (si activée) passe par le serveur de l'équipe.

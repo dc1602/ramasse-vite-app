@@ -51,6 +51,7 @@ is defined at global scope.
 | `src/report.ts` | Stats, logbook PDF (HTML → expo-print), CSV (`;`, BOM). |
 | `src/reminder.ts` | Evening reminder notification (20 h 00) when trips are unclassified. |
 | `src/share.ts` | Live map client: team code, opt-in sharing, throttled uploads, fetch team positions. |
+| `src/update.ts` | « Mise à jour » button (Réglages): compares the installed versionCode with the release's `version.json`, opens the APK link in the browser. |
 | `src/RouteMap.tsx` | Map of one or several trips (WebView, MapLibre + OpenFreeMap `liberty`), and the `MapWebView` cast. |
 | `src/theme.ts`, `src/format.ts`, `src/ui.tsx` | Colours, fonts, `DRIVERS`, French formatting, shared components. |
 | `src/screens/*` | Onboarding, Trips, Classify (swipe one by one), Bulk, AddTrip, TripDetail, DayMap, Reports, Settings, TeamMap, TeamSharing. |
@@ -130,7 +131,8 @@ rows unused for 7 days are deleted.
 - **Every release: bump `expo.version` and `expo.android.versionCode` (must increase) in `app.json`.**
   Current: 1.2.0 / versionCode 12.
 - Push to `main` → `.github/workflows/android-apk.yml`: `npm ci`, typecheck, engine tests, `expo prebuild`,
-  `gradlew assembleRelease` (arm64-v8a, armeabi-v7a), GitHub release `build-<run>`.
+  `gradlew assembleRelease` (arm64-v8a, armeabi-v7a), GitHub release `build-<run>`
+  with `ramasse-vite.apk` and `version.json` (read by the « Mise à jour » button: without a versionCode bump, phones see nothing new).
 - Permanent download link (send this to the owners):
   https://github.com/dc1602/ramasse-vite-app/releases/latest/download/ramasse-vite.apk
 - The release APK is signed with the debug keystore that prebuild generates from the template, so updates install
