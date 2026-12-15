@@ -1,10 +1,15 @@
 // Simulated drives through the trip engine (compiled on the fly with TypeScript's transpiler).
 import ts from 'typescript';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 const src = fs.readFileSync('src/tripEngine.ts', 'utf8');
 const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 } }).outputText;
-fs.writeFileSync('/tmp/tripEngine.mjs', js);
-const E = await import('/tmp/tripEngine.mjs');
+// System temp folder, so the test also runs on Windows (no /tmp there).
+const out = path.join(os.tmpdir(), 'tripEngine.mjs');
+fs.writeFileSync(out, js);
+const E = await import(pathToFileURL(out).href);
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 
