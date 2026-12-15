@@ -185,12 +185,13 @@ export function StatTile({ value, label, accent, dark }: { value: string; label:
   );
 }
 
-export type Tab = 'trips' | 'reports' | 'settings';
+export type Tab = 'trips' | 'map' | 'reports' | 'settings';
 
 export function TabBar({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
   const insets = useSafeAreaInsets();
   const items: { id: Tab; label: string; icon: IconName }[] = [
     { id: 'trips', label: 'Trajets', icon: 'navigation' },
+    { id: 'map', label: 'Carte', icon: 'map' },
     { id: 'reports', label: 'Rapports', icon: 'bar-chart-2' },
     { id: 'settings', label: 'Réglages', icon: 'sliders' },
   ];

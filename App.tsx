@@ -14,6 +14,7 @@ import { ClassifyScreen } from './src/screens/Classify';
 import { OnboardingScreen } from './src/screens/Onboarding';
 import { ReportsScreen } from './src/screens/Reports';
 import { SettingsScreen } from './src/screens/Settings';
+import { TeamMapScreen } from './src/screens/TeamMap';
 import { TripDetailScreen } from './src/screens/TripDetail';
 import { TripsScreen } from './src/screens/Trips';
 import type { Nav } from './src/screens/types';
@@ -139,6 +140,7 @@ export default function App() {
       <View style={{ flex: 1 }}>
         <View style={{ flex: 1 }}>
           {tab === 'trips' ? <TripsScreen {...nav} /> : null}
+          {tab === 'map' ? <TeamMapScreen {...nav} /> : null}
           {tab === 'reports' ? <ReportsScreen {...nav} /> : null}
           {tab === 'settings' ? <SettingsScreen {...nav} /> : null}
         </View>

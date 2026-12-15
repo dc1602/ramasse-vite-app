@@ -12,6 +12,7 @@ import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { emitTripsChanged, getSetting, insertTrip, Place, placeNameAt, setSetting, tripsMissingLabels, updateTrip } from './db';
 import { updateReminder } from './reminder';
+import { sharePosition } from './share';
 import { Active, ClosedTrip, EngineState, endTripNow, finalizeIfStale, haversine, Pt, runEngine } from './tripEngine';
 
 export const LOCATION_TASK = 'ramassevite-location-task';
@@ -119,30 +120,59 @@ export function stopActiveTrip(): boolean {
   saveClosed(closed);
   emitTripsChanged();
   syncGpsMode().catch(() => {});
+  shareParked(state);
   return closed.length > 0;
+}
+
+/** Send this phone's position to the live map now (when sharing is turned on, or when the app opens). */
+export async function shareNow(force = false): Promise<void> {
+  try {
+    const l =
+      (await Location.getLastKnownPositionAsync({ maxAge: 5 * 60 * 1000 })) ??
+      (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+    if (!l) return;
+    const a = getActiveTrip();
+    await sharePosition(
+      { lat: l.coords.latitude, lng: l.coords.longitude, ts: l.timestamp, speed: l.coords.speed, acc: l.coords.accuracy },
+      !!a && a.confirmed !== false,
+      force,
+    );
+  } catch {
+    /* no position or offline */
+  }
+}
+
+/** Tell the live map right away that this owner is now parked (no new GPS point may come for a while). */
+function shareParked(state: EngineState): void {
+  if (state.last) sharePosition(state.last, false, true).catch(() => {});
 }
 
 /** Close a trip whose last movement is old (called whenever the app comes to the foreground). */
 export function finalizeStaleTrip(now = Date.now()): void {
-  const { state, closed } = finalizeIfStale(loadState(), now);
+  const before = loadState();
+  const { state, closed } = finalizeIfStale(before, now);
   if (closed.length || state.active === null) saveState(state);
   saveClosed(closed);
+  if (before.active && !state.active) shareParked(state);
   syncGpsMode().catch(() => {});
 }
 
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, async ({ data, error }) => {
   if (error || !data?.locations?.length) return;
   try {
-    processPoints(
-      data.locations.map((l) => ({
-        lat: l.coords.latitude,
-        lng: l.coords.longitude,
-        ts: l.timestamp,
-        speed: l.coords.speed,
-        acc: l.coords.accuracy,
-      })),
-    );
+    const points = data.locations.map((l) => ({
+      lat: l.coords.latitude,
+      lng: l.coords.longitude,
+      ts: l.timestamp,
+      speed: l.coords.speed,
+      acc: l.coords.accuracy,
+    }));
+    processPoints(points);
     await syncGpsMode();
+    // Live map (only if this owner turned sharing on). Newest position; "moving" = a confirmed trip in progress.
+    const newest = points.reduce((a, b) => (b.ts > a.ts ? b : a));
+    const active = getActiveTrip();
+    await sharePosition(newest, !!active && active.confirmed !== false);
   } catch {
     // Never let the background task crash.
   }

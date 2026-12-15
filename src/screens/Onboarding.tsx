@@ -207,7 +207,10 @@ export function OnboardingScreen({ onDone }: { onDone: () => void }) {
               Chaque déplacement en voiture : départ, arrivée, heure et km. Rien n’est enregistré à pied.
             </Text>
             <Text style={[s.small, { fontSize: 13, color: C.warm }]}>
-              Tout reste sur ce téléphone. Vous choisissez ce que vous envoyez au comptable.
+              Vos trajets restent sur ce téléphone. Vous choisissez ce que vous envoyez au comptable.
+            </Text>
+            <Text style={[s.small, { fontSize: 13, color: C.warm }]}>
+              La carte des associés est désactivée : votre position n’est partagée que si vous l’activez dans Réglages.
             </Text>
           </Card>
 

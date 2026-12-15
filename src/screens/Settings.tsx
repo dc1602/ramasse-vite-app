@@ -18,6 +18,8 @@ import {
 import { C, DRIVERS, driverById, F } from '../theme';
 import { BlackHeader, Btn, Card, H1, Logo, s, SectionTitle } from '../ui';
 import { notificationsGranted, openBatterySettings } from './Onboarding';
+import { TeamSharingCard } from './TeamSharing';
+import { setSharing, sharingOn } from '../share';
 import type { Nav } from './types';
 
 function Row({ title, sub, right, first }: { title: string; sub?: string; right?: React.ReactNode; first?: boolean }) {
@@ -224,6 +226,9 @@ export function SettingsScreen({ tick }: Nav) {
           />
         </Card>
 
+        <SectionTitle>Carte des associés</SectionTitle>
+        <TeamSharingCard key={driverId ?? 'none'} />
+
         <SectionTitle>Conducteur</SectionTitle>
         <Card>
           <Row
@@ -236,7 +241,9 @@ export function SettingsScreen({ tick }: Nav) {
               {DRIVERS.map((d) => (
                 <Pressable
                   key={d.id}
-                  onPress={() => {
+                  onPress={async () => {
+                    // Sharing is personal: stop it (and remove the old name from the map) before switching.
+                    if (d.id !== driverId && sharingOn()) await setSharing(false);
                     setSetting('driverId', d.id);
                     setDriverId(d.id);
                     setChangingDriver(false);

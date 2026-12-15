@@ -1,0 +1,1 @@
+{ "name": "ramasse-vite-positions", "private": true, "type": "module", "devDependencies": { "esbuild": "^0.25.0", "@types/node": "^24.0.0" } }
