@@ -4,14 +4,14 @@
  * - Off by default (Loi 25, art. 8.1): each owner turns it on in Réglages and can turn it off anytime.
  * - Needs the private team code, typed once per phone. The code is never in the app or the public repo.
  * - The server keeps only the latest position of each owner, no history.
- * - Sent from the background task: every 30 s while driving, every 5 min while parked,
+ * - Sent from the background task: about every 20 s while driving, every 5 min while parked,
  *   and right away when the owner starts or stops driving.
  */
 import { getSetting, setSetting } from './db';
 
 export const MAP_API = 'https://br-shy-breeze-aqw5czzc-positions.compute.c-8.us-east-1.aws.neon.tech';
 
-const SEND_MOVING_MS = 30 * 1000;
+const SEND_MOVING_MS = 18 * 1000; // GPS gives a position every 10 s: this sends every second one
 const SEND_PARKED_MS = 5 * 60 * 1000;
 const TIMEOUT_MS = 10 * 1000;
 

@@ -11,6 +11,7 @@ pour déclarer l'usage affaires des pickups.
 - **À classer** : chaque trajet se classe Affaires ou Perso d'un geste (glisser à droite / à gauche), avec un motif
   (Job client, Écocentre, Matériel, Autre).
 - **Domicile** : les trajets qui partent ou arrivent au domicile (entré dans Réglages) sont nommés « Domicile ».
+- **Carte des trajets** : la route de chaque trajet sur une carte, et tous les trajets d'une journée avec « Voir la carte ».
 - **Rapports** : km affaires, km perso, % d'usage affaires par mois ou par année, registre PDF et export CSV
   à envoyer au comptable. Odomètre du 1er janvier et du 31 décembre dans Réglages.
 - **Classer en lot**, **lieux nommés**, **trajet oublié** (saisi à la main), **fusion** de deux trajets,
@@ -25,6 +26,7 @@ pour déclarer l'usage affaires des pickups.
 - `src/tracking.ts` : tâche de localisation en arrière-plan, permissions, adresses.
 - `src/db.ts` : base SQLite locale.
 - `src/report.ts` : statistiques, registre PDF, CSV.
+- `src/RouteMap.tsx` : carte d'un ou de plusieurs trajets.
 - `src/share.ts` : carte des associés (partage de position, code d'équipe).
 - `src/screens/*` : écrans (Activation, Trajets, Classer, En lot, Trajet oublié, Trajet, Carte, Rapports, Réglages).
 - `server/` : fonction Neon de la carte (voir `server/README.md`).

@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { deletePlace, getSetting, listPlaces, NamedPlace, Place, setSetting } from '../db';
+import { dayLabel, time } from '../format';
 import { reminderOn, updateReminder } from '../reminder';
 import { Odometer } from '../report';
 import {
@@ -13,7 +14,9 @@ import {
   isTracking,
   locationPermission,
   LocationPermission,
+  precisePermission,
   startTracking,
+  trackingHealth,
 } from '../tracking';
 import { C, DRIVERS, driverById, F } from '../theme';
 import { BlackHeader, Btn, Card, H1, Logo, s, SectionTitle } from '../ui';
@@ -129,6 +132,7 @@ function OdometerField({ year, which, label }: { year: number; which: 'start' | 
 export function SettingsScreen({ tick }: Nav) {
   const [tracking, setTracking] = useState<boolean | null>(null);
   const [loc, setLoc] = useState<LocationPermission>('denied');
+  const [precise, setPrecise] = useState(true);
   const [notif, setNotif] = useState(true);
   const [driverId, setDriverId] = useState<string | null>(getSetting<string | null>('driverId', null));
   const [changingDriver, setChangingDriver] = useState(false);
@@ -137,10 +141,15 @@ export function SettingsScreen({ tick }: Nav) {
   const [places, setPlaces] = useState<NamedPlace[]>(() => listPlaces());
   const year = new Date().getFullYear();
   const driver = driverById(driverId);
+  const { lastFix, precise: gpsOn } = trackingHealth();
+  const lastFixText = !lastFix
+    ? 'Aucune position reçue pour l’instant.'
+    : `${dayLabel(lastFix.ts)}, ${time(lastFix.ts)}${lastFix.acc != null ? ` · à ${Math.round(lastFix.acc)} m près` : ''}`;
 
   const refresh = useCallback(async () => {
     setTracking(await isTracking());
     setLoc(await locationPermission());
+    setPrecise(await precisePermission());
     setNotif(await notificationsGranted());
   }, []);
 
@@ -212,6 +221,12 @@ export function SettingsScreen({ tick }: Nav) {
             sub="Doit être « Toujours autoriser »."
             right={loc === 'always' ? <Ok label="Toujours" /> : <Btn small label="Corriger" onPress={() => Linking.openSettings()} />}
           />
+          <Row
+            title="Position exacte"
+            sub={precise ? undefined : 'Sans elle, aucun trajet ne peut être détecté.'}
+            right={precise ? <Ok label="Activée" /> : <Btn small label="Corriger" onPress={() => Linking.openSettings()} />}
+          />
+          <Row title="Dernière position reçue" sub={lastFixText} right={<Text style={s.small}>{gpsOn ? 'GPS précis' : 'En veille'}</Text>} />
           <Row title="Notification de suivi" right={notif ? <Ok label="Permise" /> : <Btn small label="Corriger" onPress={() => Linking.openSettings()} />} />
           <Row title="Batterie" sub="Choisissez « Sans restriction »." right={<Btn small kind="light" label="Régler" onPress={openBatterySettings} />} />
           <Row

@@ -146,7 +146,7 @@ export function tripTag(t: Pick<Trip, 'category' | 'purpose' | 'auto'>): { label
 }
 
 export function routeLabel(t: Trip): string {
-  return `${t.start_label ?? '…'} → ${t.end_label ?? '…'}`;
+  return `${t.start_label ?? 'Adresse en cours…'} → ${t.end_label ?? 'Adresse en cours…'}`;
 }
 
 export function TripRow({ trip, onPress, first }: { trip: Trip; onPress: () => void; first?: boolean }) {

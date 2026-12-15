@@ -175,5 +175,81 @@ ok(r.closed.length === 1 && r.state.active === null && Math.abs(r.closed[0].dist
 r = E.endTripNow(E.runEngine(s, drive(T0 + 60000, home.lat, home.lng, 200, 13.9)).state);
 ok(r.closed.length === 0 && r.state.active === null, 'manual stop of a tiny move saves nothing');
 
+// Metres between a position and a closed trip's start/end.
+const metres = (lat1, lng1, lat2, lng2) => Math.round(E.haversine(lat1, lng1, lat2, lng2));
+const noise = (i) => ((i * 7) % 5 - 2) * 0.00003; // ± 7 m, repeatable
+
+// 18) App closed and the phone stays on coarse positions (one per minute, ± 120–180 m): the drive is still saved.
+//     This is how a whole trip was lost on 2026-12-15.
+for (const acc of [60, 120, 180]) {
+  s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 20 } };
+  const coarseDrive = Array.from({ length: 12 }, (_, i) => ({ lat: home.lat, lng: home.lng + ((i + 1) * 667) / M_PER_DEG_LNG, ts: T0 + 3600e3 + (i + 1) * 60e3, speed: null, acc }));
+  r = E.runEngine(s, coarseDrive);
+  r = E.finalizeIfStale(r.state, T0 + 3 * 3600e3);
+  ok(r.closed.length === 1 && Math.abs(r.closed[0].distance - 8000) < 400, `coarse-only drive (± ${acc} m) is saved (got ${r.closed[0]?.distance} m)`);
+}
+
+// 19) A larger Wi-Fi jump (700 m) with precise GPS showing the phone at home: no phantom trip
+s = { active: null, last: { ...home, ts: T0, speed: null, acc: 40 } };
+const jump2 = { lat: home.lat + 700 / 111320, lng: home.lng, ts: T0 + 2 * 3600e3, speed: null, acc: 120 };
+const still2 = Array.from({ length: 40 }, (_, i) => ({ lat: home.lat + noise(i), lng: home.lng, ts: jump2.ts + (i + 1) * 15000, speed: 0, acc: 9 }));
+r = E.runEngine(s, [jump2, ...still2]);
+r = E.finalizeIfStale(r.state, jump2.ts + 3600e3);
+ok(r.closed.length === 0 && r.state.active === null, '700 m Wi-Fi jump creates no phantom trip');
+// Same with coarse positions only: jump away, then back
+r = E.runEngine(s, [jump2, ...Array.from({ length: 10 }, (_, i) => ({ ...home, ts: jump2.ts + (i + 1) * 60e3, speed: null, acc: 120 }))]);
+r = E.finalizeIfStale(r.state, jump2.ts + 3600e3);
+ok(r.closed.length === 0, 'coarse jump and return creates no phantom trip');
+
+// 20) At the client the owner walks around the truck for 40 min (phone in pocket): the trip ends at the truck
+s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
+const j1 = drive(T0 + 60000, home.lat, home.lng, 6000, 13.9);
+const truck = j1[j1.length - 1];
+const stopFixes = Array.from({ length: 3 }, (_, i) => ({ lat: truck.lat + noise(i), lng: truck.lng + noise(i + 2), ts: truck.ts + (i + 1) * 10000, speed: 0, acc: 8 }));
+const walk = Array.from({ length: 230 }, (_, i) => ({ lat: truck.lat + (70 * Math.sin(i / 5)) / 111320, lng: truck.lng + (70 * (1 - Math.cos(i / 5))) / 2 / M_PER_DEG_LNG, ts: truck.ts + 30000 + (i + 1) * 10000, speed: 1.6, acc: 10 }));
+r = E.runEngine(s, [...j1, ...stopFixes, ...walk]);
+ok(r.closed.length === 1 && r.state.active === null, 'walking around the truck does not keep the trip open');
+ok(r.closed[0]?.endTs === truck.ts && Math.abs(r.closed[0].distance - 6000) < 300, `arrival time and distance are the truck's (got ${r.closed[0]?.distance} m)`);
+ok(metres(r.closed[0].endLat, r.closed[0].endLng, truck.lat, truck.lng) <= 15, `arrival address within 15 m of the truck (got ${metres(r.closed[0].endLat, r.closed[0].endLng, truck.lat, truck.lng)} m)`);
+
+// 21) The next trip starts where the truck was, even after coarse idle positions and a slow exit
+let back = r.state;
+const lastWalk = walk[walk.length - 1].ts;
+back = E.runEngine(back, [{ lat: truck.lat + 0.0008, lng: truck.lng, ts: lastWalk + 600e3, speed: null, acc: 180 }]).state;
+const exit0 = lastWalk + 900e3;
+const slowExit = Array.from({ length: 6 }, (_, i) => ({ lat: truck.lat, lng: truck.lng + ((i + 1) * 25) / M_PER_DEG_LNG, ts: exit0 + i * 10000, speed: 2.5, acc: 8 }));
+const j2 = drive(exit0 + 60000, truck.lat, truck.lng + 150 / M_PER_DEG_LNG, 5000, 13.9, 10);
+r = E.runEngine(back, [...slowExit, ...j2]);
+r = E.finalizeIfStale(r.state, j2[j2.length - 1].ts + 3600e3);
+ok(r.closed.length === 1 && metres(r.closed[0].startLat, r.closed[0].startLng, truck.lat, truck.lng) <= 15, `departure address within 15 m of the truck (got ${r.closed[0] ? metres(r.closed[0].startLat, r.closed[0].startLng, truck.lat, truck.lng) : '?'} m)`);
+ok(Math.abs(r.closed[0]?.distance - 5150) < 250, `slow exit counted once (got ${r.closed[0]?.distance} m)`);
+
+// 22) The vehicle stops 35 m after the last moving fix: the arrival is the parked spot, not the last moving fix
+s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
+const k1 = drive(T0 + 60000, home.lat, home.lng, 4000, 13.9);
+const ke = k1[k1.length - 1];
+const spot = { lat: ke.lat, lng: ke.lng + 35 / M_PER_DEG_LNG };
+r = E.runEngine(s, [...k1, ...Array.from({ length: 35 }, (_, i) => ({ lat: spot.lat + noise(i), lng: spot.lng + noise(i + 3), ts: ke.ts + (i + 1) * 10000, speed: 0, acc: 8 }))]);
+ok(r.closed.length === 1 && metres(r.closed[0].endLat, r.closed[0].endLng, spot.lat, spot.lng) <= 10, `arrival is the parked spot (got ${r.closed[0] ? metres(r.closed[0].endLat, r.closed[0].endLng, spot.lat, spot.lng) : '?'} m away)`);
+
+// 23) The route is kept for the map: from start to end, along the way, and bounded
+const route = r.closed[0].path;
+ok(route.length > 15 && metres(route[0][0], route[0][1], home.lat, home.lng) < 5 && metres(route[route.length - 1][0], route[route.length - 1][1], r.closed[0].endLat, r.closed[0].endLng) < 5, `route recorded (${route.length} points)`);
+s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
+const long = drive(T0 + 60000, home.lat, home.lng, 900000, 28, 10);
+r = E.runEngine(s, long);
+r = E.finalizeIfStale(r.state, long[long.length - 1].ts + 3600e3);
+ok(r.closed.length === 1 && r.closed[0].path.length <= E.PATH_MAX_POINTS + 1, `very long route stays bounded (${r.closed[0].path.length} points)`);
+
+// 24) Asking for precise GPS when a parked phone seems to have left
+const parkedState = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 }, anchor: { ...home, ts: T0, speed: 0, acc: 10 } };
+const at = (m, acc) => ({ lat: home.lat, lng: home.lng + m / M_PER_DEG_LNG, ts: T0 + 3600e3, speed: null, acc });
+const t24 = T0 + 3600e3;
+ok(E.nextProbe(parkedState, null, at(60, 40), t24) === null, 'no GPS check when still near the truck');
+ok(E.nextProbe(parkedState, null, at(700, 900), t24) === null, 'no GPS check when the move is within the error');
+const probe = E.nextProbe(parkedState, null, at(650, 400), t24);
+ok(probe && probe.until === t24 + E.PROBE_MS, 'very coarse position away from the truck asks for precise GPS');
+ok(E.nextProbe(parkedState, probe, at(650, 100), probe.until + 60e3) === probe, 'no new check right after one that found nothing');
+ok(E.nextProbe(parkedState, probe, at(1400, 100), probe.until + 60e3) !== probe, 'new check if the phone is clearly elsewhere');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

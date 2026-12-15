@@ -1,10 +1,10 @@
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, PanResponder, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Animated, Linking, PanResponder, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { recentTrips, Trip, tripsBetween, unclassifiedTrips, updateTrip } from '../db';
 import { dayLabel, km, monthLabel, pct, time } from '../format';
 import { computeStats } from '../report';
-import { getActiveTrip, isTracking, stopActiveTrip } from '../tracking';
+import { getActiveTrip, isTracking, precisePermission, stopActiveTrip } from '../tracking';
 import { C, F } from '../theme';
 import { BlackHeader, Btn, Card, H1, Logo, routeLabel, s, SectionTitle, StatTile, TripRow } from '../ui';
 import type { Nav } from './types';
@@ -88,11 +88,15 @@ function confirmStop() {
   ]);
 }
 
-export function TripsScreen({ tick, openTrip, openClassify, openBulk, openAddTrip, goTab }: Nav) {
+export function TripsScreen({ tick, openTrip, openClassify, openBulk, openAddTrip, openDay, goTab }: Nav) {
   const [tracking, setTracking] = useState<boolean | null>(null);
+  const [precise, setPrecise] = useState(true);
 
   useEffect(() => {
     isTracking().then(setTracking);
+    precisePermission()
+      .then(setPrecise)
+      .catch(() => {});
   }, [tick]);
 
   const data = useMemo(() => {
@@ -146,6 +150,15 @@ export function TripsScreen({ tick, openTrip, openClassify, openBulk, openAddTri
           <Card style={{ padding: 14, marginBottom: 12, borderColor: C.orange, borderWidth: 2, gap: 10 }}>
             <Text style={{ fontFamily: F.semibold, fontSize: 14 }}>Le suivi est arrêté. Vos trajets ne sont pas enregistrés.</Text>
             <Btn label="Régler le suivi" small onPress={() => goTab('settings')} />
+          </Card>
+        ) : null}
+
+        {!precise ? (
+          <Card style={{ padding: 14, marginBottom: 12, borderColor: C.orange, borderWidth: 2, gap: 10 }}>
+            <Text style={{ fontFamily: F.semibold, fontSize: 14 }}>
+              Android ne donne qu’une position approximative : vos trajets ne peuvent pas être détectés. Dans Autorisations › Position, activez « Utiliser la position exacte ».
+            </Text>
+            <Btn label="Ouvrir les réglages" small onPress={() => Linking.openSettings()} />
           </Card>
         ) : null}
 
@@ -226,7 +239,19 @@ export function TripsScreen({ tick, openTrip, openClassify, openBulk, openAddTri
         ) : (
           data.groups.map((g) => (
             <View key={g.label}>
-              <SectionTitle>{g.label}</SectionTitle>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+                <SectionTitle>{g.label}</SectionTitle>
+                <Pressable
+                  onPress={() => openDay(g.trips[0].start_ts)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Voir la carte : ${g.label}`}
+                  hitSlop={10}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 8, marginHorizontal: 4 }}
+                >
+                  <Feather name="map" size={14} color={C.orangeDark} />
+                  <Text style={{ fontFamily: F.semibold, fontSize: 13, color: C.orangeDark }}>Voir la carte</Text>
+                </Pressable>
+              </View>
               <Card>
                 {g.trips.map((t, i) => (
                   <TripRow key={t.id} trip={t} first={i === 0} onPress={() => openTrip(t.id)} />

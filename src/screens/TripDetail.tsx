@@ -1,8 +1,9 @@
 import { Feather } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { addPlace, Category, deleteTrip, getTrip, mergeTrips, neighborTrips, Purpose, Trip, updateTrip } from '../db';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { addPlace, Category, deleteTrip, getTrip, mergeTrips, neighborTrips, placeNameAt, Purpose, saveAddressFix, Trip, updateTrip } from '../db';
 import { dayLabel, duration, km, longDate, time } from '../format';
+import { RouteMap, routeOf } from '../RouteMap';
 import { C, F } from '../theme';
 import { BackButton, BlackHeader, Btn, Card, CATEGORY_OPTIONS, Chip, H1, PURPOSE_OPTIONS, routeLabel, s, Segmented } from '../ui';
 import type { Nav } from './types';
@@ -75,6 +76,48 @@ function AddressField({
   );
 }
 
+/** Small map of the trip; a tap opens it full screen, where it can be moved and zoomed. */
+function TripMap({ trip }: { trip: Trip }) {
+  const [full, setFull] = useState(false);
+  const trips = useMemo(() => [trip], [trip]);
+  const route = useMemo(() => routeOf(trip), [trip]);
+
+  if (!route) {
+    return <Text style={[s.small, { paddingHorizontal: 4 }]}>Pas de carte pour ce trajet : aucune position n’a été enregistrée.</Text>;
+  }
+  return (
+    <View style={{ gap: 6 }}>
+      <Pressable onPress={() => setFull(true)} accessibilityRole="button" accessibilityLabel="Agrandir la carte du trajet">
+        <Card>
+          <RouteMap trips={trips} interactive={false} style={{ height: 210 }} />
+          <View style={{ position: 'absolute', top: 10, right: 10, width: 40, height: 40, borderRadius: 20, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', elevation: 3 }}>
+            <Feather name="maximize-2" size={18} color={C.black} />
+          </View>
+        </Card>
+      </Pressable>
+      {!route.recorded ? <Text style={[s.small, { paddingHorizontal: 4 }]}>Ligne droite entre le départ et l’arrivée : la route exacte n’a pas été enregistrée.</Text> : null}
+      <Modal visible={full} animationType="slide" onRequestClose={() => setFull(false)} statusBarTranslucent navigationBarTranslucent>
+        <View style={{ flex: 1, backgroundColor: C.ground }}>
+          <BlackHeader>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <BackButton onPress={() => setFull(false)} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: F.semibold, fontSize: 14, color: C.white }} numberOfLines={2}>
+                  {routeLabel(trip)}
+                </Text>
+                <Text style={{ fontFamily: F.regular, fontSize: 13, color: C.onDark }}>
+                  {time(trip.start_ts)} – {time(trip.end_ts)} · {km(trip.distance_m)}
+                </Text>
+              </View>
+            </View>
+          </BlackHeader>
+          <RouteMap trips={trips} style={{ flex: 1 }} />
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
 function tripSummary(t: Trip): string {
   return `${dayLabel(t.start_ts)} ${time(t.start_ts)} · ${routeLabel(t)} · ${km(t.distance_m)}`;
 }
@@ -99,7 +142,16 @@ export function TripDetailScreen({ id, back, tick, openTrip }: Nav & { id: numbe
     );
   }
 
+  /** A corrected address is remembered for the next trips at the same spot. */
+  const remember = (typed: string, before: string | null, lat: number | null, lng: number | null) => {
+    const label = typed.trim();
+    if (!label || label === before || lat == null || lng == null || placeNameAt(lat, lng) === label) return;
+    saveAddressFix(label, lat, lng);
+  };
+
   const save = () => {
+    remember(startLabel, trip.start_label, trip.start_lat, trip.start_lng);
+    remember(endLabel, trip.end_label, trip.end_lat, trip.end_lng);
     updateTrip(trip.id, {
       category,
       purpose: category === 'business' ? purpose : null,
@@ -162,6 +214,8 @@ export function TripDetailScreen({ id, back, tick, openTrip }: Nav & { id: numbe
         </View>
       </BlackHeader>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+        <TripMap trip={trip} />
+
         <Card style={{ padding: 16, gap: 14 }}>
           <Text style={s.label}>
             {longDate(trip.start_ts)} · {time(trip.start_ts)} – {time(trip.end_ts)}
@@ -182,7 +236,7 @@ export function TripDetailScreen({ id, back, tick, openTrip }: Nav & { id: numbe
               canName={trip.end_lat != null}
               onName={nameEnd}
             />
-            <Text style={s.small}>Touchez une adresse pour la corriger. « Nommer ce lieu » renomme aussi tous les trajets passés et futurs à cet endroit.</Text>
+            <Text style={s.small}>Touchez une adresse pour la corriger : l’app s’en souviendra à cet endroit. « Nommer ce lieu » renomme aussi tous les trajets passés et futurs à cet endroit.</Text>
           </View>
           <View style={{ flexDirection: 'row', backgroundColor: C.ground, borderRadius: 12, padding: 12 }}>
             <View style={{ flex: 1 }}>

@@ -68,8 +68,8 @@ function logbookHtml(i: LogbookInput): string {
       (t) => `<tr>
         <td>${esc(isoDate(t.start_ts))}</td>
         <td>${esc(time(t.start_ts))} – ${esc(time(t.end_ts))}</td>
-        <td>${esc(t.start_label ?? '')}</td>
-        <td>${esc(t.end_label ?? '')}</td>
+        <td>${esc(t.start_label ?? 'Adresse inconnue')}</td>
+        <td>${esc(t.end_label ?? 'Adresse inconnue')}</td>
         <td>${esc(purposeLabel(t.purpose))}${t.note ? ` — ${esc(t.note)}` : ''}${t.source === 'manual' ? ' <i>(saisi à la main)</i>' : ''}</td>
         <td class="n">${esc(kmNumber(t.distance_m))}</td>
       </tr>`,
@@ -133,8 +133,8 @@ export async function shareCsv(trips: Trip[], fileName: string): Promise<void> {
         time(t.start_ts),
         time(t.end_ts),
         duration(t.end_ts - t.start_ts),
-        t.start_label ?? '',
-        t.end_label ?? '',
+        t.start_label ?? 'Adresse inconnue',
+        t.end_label ?? 'Adresse inconnue',
         kmNumber(t.distance_m),
         cat(t),
         t.category === 'business' ? purposeLabel(t.purpose) : '',

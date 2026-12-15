@@ -1,9 +1,10 @@
 import { Feather } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
-import { WebView, WebViewMessageEvent, WebViewProps } from 'react-native-webview';
+import type { WebViewMessageEvent } from 'react-native-webview';
 import { getSetting } from '../db';
 import { time } from '../format';
+import { MapHandle, MapWebView } from '../RouteMap';
 import { fetchTeam, sharingOn, TeamPosition, TeamResult, teamKey } from '../share';
 import { C, DRIVERS, F } from '../theme';
 import { shareNow } from '../tracking';
@@ -11,11 +12,8 @@ import { BlackHeader, Btn, Card, H1, s } from '../ui';
 import { askToShare, TeamSharingCard } from './TeamSharing';
 import type { Nav } from './types';
 
-// react-native-webview 14 types its props as `WebViewProps & undefined` (= never) by default; give it the real props.
-type MapHandle = { injectJavaScript: (script: string) => void };
-const MapWebView = WebView as unknown as React.ComponentType<WebViewProps & { ref?: React.Ref<MapHandle> }>;
+const REFRESH_MS = 5 * 1000;
 
-const REFRESH_MS = 15 * 1000;
 const FRESH_MS = 3 * 60 * 1000; // newer than this = "live"
 const STALE_MS = 2 * 60 * 60 * 1000; // older than this = greyed out
 
@@ -77,11 +75,15 @@ var map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org
 var markers={},fitted=false;
 function fit(list){if(!list.length)return;var b=new maplibregl.LngLatBounds();list.forEach(function(p){b.extend([p.lng,p.lat])});
  if(list.length===1){map.jumpTo({center:[list[0].lng,list[0].lat],zoom:13})}else{map.fitBounds(b,{padding:70,maxZoom:14,duration:0})}}
+// Slide to the new position (short moves only), so a driving owner moves smoothly on the map.
+function glide(m,p){var a=m.getLngLat(),dx=p.lng-a.lng,dy=p.lat-a.lat;if(m.raf)cancelAnimationFrame(m.raf);
+ if(!dx&&!dy)return;if(Math.abs(dx)+Math.abs(dy)>0.05){m.setLngLat([p.lng,p.lat]);return}
+ var t0=performance.now();(function step(t){var k=Math.min(1,Math.max(0,(t-t0)/1500));m.setLngLat([a.lng+dx*k,a.lat+dy*k]);if(k<1)m.raf=requestAnimationFrame(step)})(t0);}
 window.setPositions=function(list){var seen={};list.forEach(function(p){seen[p.id]=1;var m=markers[p.id];
   if(!m){var el=document.createElement('div');el.className='pin'+(p.me?' me':'');el.innerHTML='<div class="dot"></div><div class="name"></div>';
    el.onclick=function(){post('tap:'+p.id)};m=new maplibregl.Marker({element:el,anchor:'top',offset:[0,-17]}).setLngLat([p.lng,p.lat]).addTo(map);markers[p.id]=m;}
   var e=m.getElement();var d=e.firstChild;d.style.background=p.bg;d.style.color=p.fg;d.textContent=p.initial;e.lastChild.textContent=p.label;
-  m.setLngLat([p.lng,p.lat]);});
+  glide(m,p);});
  Object.keys(markers).forEach(function(id){if(!seen[id]){markers[id].remove();delete markers[id]}});
  if(!fitted&&list.length){fit(list);fitted=true}};
 window.fitAll=function(list){fit(list)};
@@ -92,6 +94,7 @@ map.on('error',function(){post('tiles')});}
 
 export function TeamMapScreen({ goTab }: Nav) {
   const web = useRef<MapHandle>(null);
+  const busy = useRef(false);
   const [ready, setReady] = useState(false);
   const [mapError, setMapError] = useState(false);
   const [data, setData] = useState<TeamResult | null>(null);
@@ -103,10 +106,15 @@ export function TeamMapScreen({ goTab }: Nav) {
   const refresh = useCallback(async () => {
     setHasKey(!!teamKey());
     setSharingState(sharingOn());
-    if (!teamKey()) return;
-    const r = await fetchTeam();
-    setNow(Date.now());
-    setData(r);
+    if (!teamKey() || busy.current) return;
+    busy.current = true;
+    try {
+      const r = await fetchTeam();
+      setNow(Date.now());
+      setData(r);
+    } finally {
+      busy.current = false;
+    }
   }, []);
 
   // Poll while this tab is open and the app is in front.

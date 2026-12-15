@@ -10,10 +10,22 @@
  */
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { emitTripsChanged, getSetting, insertTrip, Place, placeNameAt, setSetting, tripsMissingLabels, updateTrip } from './db';
+import { AppState } from 'react-native';
+import {
+  addressFixAt,
+  emitTripsChanged,
+  getSetting,
+  insertTrip,
+  Place,
+  placeNameAt,
+  saveTripPath,
+  setSetting,
+  tripsMissingLabels,
+  updateTrip,
+} from './db';
 import { updateReminder } from './reminder';
 import { sharePosition } from './share';
-import { Active, ClosedTrip, EngineState, endTripNow, finalizeIfStale, haversine, Pt, runEngine } from './tripEngine';
+import { Active, ClosedTrip, EngineState, endTripNow, finalizeIfStale, haversine, nextProbe, Probe, Pt, runEngine } from './tripEngine';
 
 export const LOCATION_TASK = 'ramassevite-location-task';
 const PLACE_RADIUS = 250; // m — "at home"
@@ -26,33 +38,43 @@ function loadState(): EngineState {
   return {
     active: getSetting<Active | null>('activeTrip', null),
     last: getSetting<Pt | null>('lastPoint', null),
+    anchor: getSetting<Pt | null>('anchorPoint', null),
+    awayTs: getSetting<number | null>('awayTs', null),
   };
 }
 
 function saveState(s: EngineState): void {
   setSetting('activeTrip', s.active);
   setSetting('lastPoint', s.last);
+  setSetting('anchorPoint', s.anchor ?? null);
+  setSetting('awayTs', s.awayTs ?? null);
+}
+
+/** Name we already know for this spot: home, a named place, or an address the driver corrected. */
+function knownLabel(lat: number, lng: number): string | null {
+  if (near(getSetting<Place | null>('home', null), lat, lng)) return 'Domicile';
+  return placeNameAt(lat, lng) ?? addressFixAt(lat, lng);
 }
 
 function saveClosed(closed: ClosedTrip[]): void {
   if (closed.length === 0) return;
-  const home = getSetting<Place | null>('home', null);
   for (const c of closed) {
-    insertTrip({
+    const id = insertTrip({
       start_ts: c.startTs,
       end_ts: c.endTs,
       start_lat: c.startLat,
       start_lng: c.startLng,
       end_lat: c.endLat,
       end_lng: c.endLng,
-      start_label: near(home, c.startLat, c.startLng) ? 'Domicile' : placeNameAt(c.startLat, c.startLng),
-      end_label: near(home, c.endLat, c.endLng) ? 'Domicile' : placeNameAt(c.endLat, c.endLng),
+      start_label: knownLabel(c.startLat, c.startLng),
+      end_label: knownLabel(c.endLat, c.endLng),
       distance_m: c.distance,
       category: 'unclassified',
       purpose: null,
       note: null,
       auto: 0,
     });
+    saveTripPath(id, c.path);
   }
   emitTripsChanged();
   updateReminder().catch(() => {});
@@ -61,7 +83,12 @@ function saveClosed(closed: ClosedTrip[]): void {
 export function processPoints(points: Pt[]): void {
   const { state, closed } = runEngine(loadState(), points);
   saveState(state);
-  setSetting('lastFixTs', Date.now());
+  const now = Date.now();
+  if (points.length > 0) {
+    const newest = points.reduce((a, b) => (b.ts > a.ts ? b : a));
+    setSetting('lastFix', { ts: newest.ts, acc: newest.acc });
+    setSetting('gpsProbe', nextProbe(state, getSetting<Probe | null>('gpsProbe', null), newest, now));
+  }
   saveClosed(closed);
 }
 
@@ -84,7 +111,7 @@ function optionsFor(mode: GpsMode): Location.LocationTaskOptions {
     foregroundService: FOREGROUND_SERVICE,
   };
   return mode === 'trip'
-    ? { ...common, accuracy: Location.Accuracy.High, timeInterval: 15000, distanceInterval: 0 } // 0: keep receiving positions once parked, so the stop is seen
+    ? { ...common, accuracy: Location.Accuracy.High, timeInterval: 10000, distanceInterval: 0 } // 0: keep receiving positions once parked, so the stop is seen
     : { ...common, accuracy: Location.Accuracy.Balanced, timeInterval: 60000, distanceInterval: 100 };
 }
 
@@ -93,20 +120,53 @@ export function batterySaverOn(): boolean {
 }
 
 function desiredMode(): GpsMode {
-  return !batterySaverOn() || getActiveTrip() ? 'trip' : 'idle';
+  const probe = getSetting<Probe | null>('gpsProbe', null);
+  return !batterySaverOn() || getActiveTrip() || (probe && Date.now() < probe.until) ? 'trip' : 'idle';
 }
 
-/** Switch the GPS request between parked and driving modes when needed. Safe to call often. */
-export async function syncGpsMode(force = false): Promise<void> {
-  const want = desiredMode();
-  if (!force && getSetting<GpsMode | null>('gpsMode', null) === want) return;
+/**
+ * Apply a GPS mode to the running request.
+ *
+ * expo-location refuses `startLocationUpdatesAsync` with a `foregroundService` option while the app is in
+ * the background. Without that option the request is updated and the service already running stays up.
+ * In the foreground the option is required: leaving it out would stop the service.
+ * (Before 1.2.0 the background call always failed, so drives with the app closed never got precise GPS.)
+ */
+async function applyMode(mode: GpsMode): Promise<void> {
+  const options = optionsFor(mode);
   try {
-    if (!(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK))) return;
-    await Location.startLocationUpdatesAsync(LOCATION_TASK, optionsFor(want)); // updates the running request
-    setSetting('gpsMode', want);
-  } catch {
-    // Keep the current mode; we'll try again with the next position.
+    await Location.startLocationUpdatesAsync(LOCATION_TASK, options);
+  } catch (e) {
+    if (AppState.currentState === 'active') throw e;
+    const { foregroundService: _running, ...background } = options;
+    await Location.startLocationUpdatesAsync(LOCATION_TASK, background);
   }
+  setSetting('gpsMode', mode);
+}
+
+let modeQueue: Promise<void> = Promise.resolve();
+
+/** Switch the GPS request between parked and driving modes when needed. Safe to call often. */
+export function syncGpsMode(force = false): Promise<void> {
+  modeQueue = modeQueue.then(async () => {
+    try {
+      const want = desiredMode();
+      if (!force && getSetting<GpsMode | null>('gpsMode', null) === want) return;
+      if (!(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK))) return;
+      await applyMode(want);
+    } catch {
+      // Keep the current mode; we'll try again with the next position.
+    }
+  });
+  return modeQueue;
+}
+
+/** Newest position received and GPS mode, shown in Réglages to check a phone that misses trips. */
+export function trackingHealth(): { lastFix: { ts: number; acc: number | null } | null; precise: boolean } {
+  return {
+    lastFix: getSetting<{ ts: number; acc: number | null } | null>('lastFix', null),
+    precise: getSetting<GpsMode | null>('gpsMode', null) === 'trip',
+  };
 }
 
 export function getActiveTrip(): Active | null {
@@ -189,6 +249,12 @@ export async function locationPermission(): Promise<LocationPermission> {
   return bg.granted ? 'always' : 'foreground';
 }
 
+/** False when Android only gives an approximate position (± 2 km): no trip can be detected then. */
+export async function precisePermission(): Promise<boolean> {
+  const fg = await Location.getForegroundPermissionsAsync();
+  return !fg.granted || fg.android?.accuracy !== 'coarse';
+}
+
 export async function requestAlwaysPermission(): Promise<LocationPermission> {
   const fg = await Location.requestForegroundPermissionsAsync();
   if (!fg.granted) return 'denied';
@@ -206,7 +272,8 @@ export async function isTracking(): Promise<boolean> {
 
 export async function startTracking(): Promise<void> {
   if (await isTracking()) {
-    await syncGpsMode();
+    // Always re-apply here: it restores the foreground service option dropped by background mode changes.
+    await syncGpsMode(true);
     return;
   }
   const mode = desiredMode();
@@ -230,8 +297,8 @@ export async function ensureTracking(): Promise<boolean> {
 
 function formatAddress(a: Location.LocationGeocodedAddress | undefined): string | null {
   if (!a) return null;
-  const street = [a.streetNumber, a.street].filter(Boolean).join(' ') || a.name || '';
-  const city = a.city || a.subregion || a.district || '';
+  const street = [a.streetNumber, a.street].filter(Boolean).join(' ') || a.formattedAddress?.split(',')[0]?.trim() || a.name || '';
+  const city = a.city || a.district || a.subregion || '';
   const label = [street, city].filter(Boolean).join(', ');
   return label || null;
 }
@@ -250,12 +317,15 @@ export async function fillMissingLabels(): Promise<void> {
   const trips = tripsMissingLabels(15);
   for (const t of trips) {
     const patch: { start_label?: string; end_label?: string } = {};
+    // No answer (offline): leave it empty, the next opening of the app tries again.
     if (!t.start_label && t.start_lat != null && t.start_lng != null) {
-      patch.start_label = placeNameAt(t.start_lat, t.start_lng) ?? (await addressFor(t.start_lat, t.start_lng)) ?? 'Adresse inconnue';
+      patch.start_label = knownLabel(t.start_lat, t.start_lng) ?? (await addressFor(t.start_lat, t.start_lng)) ?? undefined;
     }
     if (!t.end_label && t.end_lat != null && t.end_lng != null) {
-      patch.end_label = placeNameAt(t.end_lat, t.end_lng) ?? (await addressFor(t.end_lat, t.end_lng)) ?? 'Adresse inconnue';
+      patch.end_label = knownLabel(t.end_lat, t.end_lng) ?? (await addressFor(t.end_lat, t.end_lng)) ?? undefined;
     }
+    if (!patch.start_label) delete patch.start_label;
+    if (!patch.end_label) delete patch.end_label;
     if (patch.start_label || patch.end_label) updateTrip(t.id, patch);
   }
 }

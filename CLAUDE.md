@@ -40,19 +40,20 @@ expo-intent-launcher (battery-optimisation screen), react-native-webview (map).
 ## Architecture
 
 Navigation is **custom state in `App.tsx`**, not Expo Router: 4 tabs (`trips`, `map`, `reports`, `settings`)
-plus overlays (`classify`, `bulk`, `add`, `trip`). `index.ts` imports `src/tracking` first so the background task
+plus overlays (`classify`, `bulk`, `add`, `trip`, `day`). `index.ts` imports `src/tracking` first so the background task
 is defined at global scope.
 
 | File | Role |
 | - | - |
 | `src/tripEngine.ts` | **Pure** trip-detection state machine (no Expo imports). Unit-tested by `test/engine.test.mjs`. |
 | `src/tracking.ts` | Background location task, GPS modes, saving closed trips, permissions, reverse geocoding, `stopActiveTrip`, `shareNow`. |
-| `src/db.ts` | SQLite: `settings` (key → JSON), `trips`, `places`. Migrations inline (e.g. `source` column). Change events. |
+| `src/db.ts` | SQLite: `settings` (key → JSON), `trips`, `trip_paths` (route per trip), `places`, `address_fixes` (addresses corrected by the driver, 60 m). Migrations inline (e.g. `source` column). Change events. |
 | `src/report.ts` | Stats, logbook PDF (HTML → expo-print), CSV (`;`, BOM). |
 | `src/reminder.ts` | Evening reminder notification (20 h 00) when trips are unclassified. |
 | `src/share.ts` | Live map client: team code, opt-in sharing, throttled uploads, fetch team positions. |
+| `src/RouteMap.tsx` | Map of one or several trips (WebView, MapLibre + OpenFreeMap `liberty`), and the `MapWebView` cast. |
 | `src/theme.ts`, `src/format.ts`, `src/ui.tsx` | Colours, fonts, `DRIVERS`, French formatting, shared components. |
-| `src/screens/*` | Onboarding, Trips, Classify (swipe one by one), Bulk, AddTrip, TripDetail, Reports, Settings, TeamMap, TeamSharing. |
+| `src/screens/*` | Onboarding, Trips, Classify (swipe one by one), Bulk, AddTrip, TripDetail, DayMap, Reports, Settings, TeamMap, TeamSharing. |
 | `server/positions.ts` | Neon Function for the live map (deployed separately, see Backend). Excluded from the app `tsconfig`. |
 
 ### Trip detection (tripEngine.ts) — decisions already made with the user
@@ -63,20 +64,32 @@ is defined at global scope.
   End time = arrival (last movement), not detection time. Parked jitter is not counted as distance.
 - A silent gap (tunnel) ≤ 15 min that shows continued driving keeps the trip; longer/slow gaps split it.
 - Trips < 500 m or < 90 s are discarded.
+- Coarse positions (100–250 m) that keep getting farther from the start (≥ 800 m) also confirm and measure a trip:
+  a real drive must never be lost because precise GPS did not come.
+- Start address = `anchor`, the best known parked spot (normally the end of the previous trip). End address = average of
+  the fixes in the first minute after the stop. Walking within 150 m of the parked truck neither extends the trip nor
+  moves the spot.
 - Any change here: add a simulation to `test/engine.test.mjs` and keep all tests passing.
 
 ### GPS / battery
 
-- Idle mode: Balanced accuracy, 60 s / 100 m. Trip mode: High accuracy, 15 s, **distanceInterval 0** (needed so the
+- Idle mode: Balanced accuracy, 60 s / 100 m. Trip mode: High accuracy, 10 s, **distanceInterval 0** (needed so the
   stop is seen while parked — with 30 m the trip never closed until the app was opened). Switched from the task via
   `syncGpsMode`. "Économie de batterie" setting can force trip mode always.
+- **expo-location refuses `startLocationUpdatesAsync` with `foregroundService` while the app is in the background**
+  (`LocationModule.kt`). `applyMode` retries without that option, which updates the request and leaves the running
+  service up; in the foreground the option is mandatory (without it the service stops), so `startTracking` re-applies it
+  at every opening. Until 1.1.0 this error was swallowed: with the app closed, drives never got precise GPS and some were lost.
+- `nextProbe`: a coarse position away from the parked spot turns precise GPS on for 3 min (5 min cooldown) to check a departure.
+- Réglages shows the last position received, its accuracy and the GPS mode, to check a phone that misses trips.
 
 ### Features the user asked for (keep them)
 
 Swipe the "À classer" card right = Affaires, left = Perso (buttons too); classify one by one or **en lot**;
 named places (150 m radius, relabels past trips); "Domicile" label (250 m); add a forgotten trip (`source = manual`);
 merge with previous/next trip (`source = merged`); evening reminder at **20 h**; PDF logbook marks manual trips,
-CSV has a `Source` column; odometer Jan 1 / Dec 31 in Réglages.
+CSV has a `Source` column; odometer Jan 1 / Dec 31 in Réglages;
+route of each trip on a Google-Maps-like map (tap = full screen) and « Voir la carte » per day. Trips from before 1.2.0 show a dashed straight line.
 
 ### Things the user removed — do not bring back
 
@@ -101,7 +114,8 @@ rows unused for 7 days are deleted.
 - Auth: header `x-team-key` must match the function secret **`TEAM_KEY`** (format `RV-XXXX-XXXX-XXXX-XXXX`,
   normalised to A–Z0–9). It is **not** in the repo or the app; owners type it once in the app.
   If you need it locally, keep it in `.env.local` (gitignored) — never commit it.
-- Phones upload every 30 s while driving, every 5 min parked, immediately on start/stop; the map polls every 15 s.
+- Phones upload about every 20 s while driving, every 5 min parked, immediately on start/stop; the map polls every 5 s
+  while its tab is open.
 - Deploy: `cd server && npm install`, then
   `npx esbuild positions.ts --bundle --minify --platform=node --target=node24 --format=esm --outfile=dist/index.mjs`,
   `zip -j function.zip dist/index.mjs`, deploy with the Neon MCP `deploy_function` (base64 zip) or `neon functions deploy positions --src dist/index.mjs --no-bundle`.
@@ -109,12 +123,12 @@ rows unused for 7 days are deleted.
 - Neon MCP in Claude Code: `claude mcp add --transport http neon https://mcp.neon.tech/mcp` (OAuth sign-in on first use).
 - Map rendering: MapLibre GL JS **5.24.2** (UMD from jsDelivr; v6 is ESM-only) + OpenFreeMap `positron` tiles
   (free, no key; keep the OSM attribution). `react-native-webview` 14 types default props as never: use the
-  `MapWebView` cast in `TeamMap.tsx`.
+  `MapWebView` cast in `RouteMap.tsx`.
 
 ## Release
 
 - **Every release: bump `expo.version` and `expo.android.versionCode` (must increase) in `app.json`.**
-  Current: 1.1.0 / versionCode 11.
+  Current: 1.2.0 / versionCode 12.
 - Push to `main` → `.github/workflows/android-apk.yml`: `npm ci`, typecheck, engine tests, `expo prebuild`,
   `gradlew assembleRelease` (arm64-v8a, armeabi-v7a), GitHub release `build-<run>`.
 - Permanent download link (send this to the owners):
@@ -127,6 +141,7 @@ rows unused for 7 days are deleted.
 ## Open items / ideas
 
 - Background position sharing has not been field-tested yet with two phones.
+- The 1.2.0 switch to precise GPS with the app closed was checked against the expo-location source, not yet on a real drive.
 - No backup/sync of trips between phones (each phone is the record for its owner); no iOS build yet
   (would need an Apple developer account).
 - Long red lights/train crossings over 5 min split a trip; the user merges them by hand.

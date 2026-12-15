@@ -11,6 +11,7 @@ import { updateReminder } from './src/reminder';
 import { AddTripScreen } from './src/screens/AddTrip';
 import { BulkScreen } from './src/screens/Bulk';
 import { ClassifyScreen } from './src/screens/Classify';
+import { DayMapScreen } from './src/screens/DayMap';
 import { OnboardingScreen } from './src/screens/Onboarding';
 import { ReportsScreen } from './src/screens/Reports';
 import { SettingsScreen } from './src/screens/Settings';
@@ -28,7 +29,7 @@ Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
 });
 
-type Overlay = { name: 'classify' } | { name: 'bulk' } | { name: 'add' } | { name: 'trip'; id: number } | null;
+type Overlay = { name: 'classify' } | { name: 'bulk' } | { name: 'add' } | { name: 'trip'; id: number; day?: number } | { name: 'day'; ts: number } | null;
 
 export default function App() {
   const [fontsLoaded] = useFonts({
@@ -83,10 +84,16 @@ export default function App() {
     };
   }, [wake, bump]);
 
+  // A trip opened from the map of a day goes back to that map.
+  const closeOverlay = useCallback(
+    () => setOverlay((o) => (o?.name === 'trip' && o.day != null ? { name: 'day', ts: o.day } : null)),
+    [],
+  );
+
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (overlay) {
-        setOverlay(null);
+        closeOverlay();
         return true;
       }
       if (tab !== 'trips') {
@@ -96,7 +103,7 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [overlay, tab]);
+  }, [overlay, tab, closeOverlay]);
 
   useEffect(() => {
     if (fontsLoaded) SplashScreen.hideAsync().catch(() => {});
@@ -106,7 +113,8 @@ export default function App() {
 
   const nav: Nav = {
     tick,
-    openTrip: (id) => setOverlay({ name: 'trip', id }),
+    openTrip: (id) => setOverlay((o) => ({ name: 'trip', id, day: o?.name === 'day' ? o.ts : o?.name === 'trip' ? o.day : undefined })),
+    openDay: (ts) => setOverlay({ name: 'day', ts }),
     openClassify: () => setOverlay({ name: 'classify' }),
     openBulk: () => setOverlay({ name: 'bulk' }),
     openAddTrip: () => setOverlay({ name: 'add' }),
@@ -114,7 +122,7 @@ export default function App() {
       setOverlay(null);
       setTab(t);
     },
-    back: () => setOverlay(null),
+    back: closeOverlay,
   };
 
   let content: React.ReactNode;
@@ -133,6 +141,8 @@ export default function App() {
     content = <BulkScreen {...nav} />;
   } else if (overlay?.name === 'add') {
     content = <AddTripScreen {...nav} />;
+  } else if (overlay?.name === 'day') {
+    content = <DayMapScreen {...nav} ts={overlay.ts} />;
   } else if (overlay?.name === 'trip') {
     content = <TripDetailScreen key={overlay.id} {...nav} id={overlay.id} />;
   } else {

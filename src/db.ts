@@ -1,4 +1,5 @@
 import * as SQLite from 'expo-sqlite';
+import type { PathPoint } from './tripEngine';
 
 export type Category = 'unclassified' | 'business' | 'personal';
 export type Purpose = 'job' | 'ecocentre' | 'materiel' | 'autre';
@@ -79,11 +80,23 @@ export function db(): SQLite.SQLiteDatabase {
         lng REAL NOT NULL,
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS trip_paths (trip_id INTEGER PRIMARY KEY NOT NULL, path TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS address_fixes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        label TEXT NOT NULL,
+        lat REAL NOT NULL,
+        lng REAL NOT NULL
+      );
     `);
     const cols = database.getAllSync<{ name: string }>('PRAGMA table_info(trips)');
     if (!cols.some((c) => c.name === 'source')) {
       database.execSync("ALTER TABLE trips ADD COLUMN source TEXT NOT NULL DEFAULT 'gps'");
     }
+    // Before 1.2.0 an address looked up without network was saved as unknown for good: look it up again.
+    database.execSync(`
+      UPDATE trips SET start_label = NULL WHERE start_label = 'Adresse inconnue' AND start_lat IS NOT NULL;
+      UPDATE trips SET end_label = NULL WHERE end_label = 'Adresse inconnue' AND end_lat IS NOT NULL;
+    `);
   }
   return database;
 }
@@ -119,6 +132,22 @@ export function insertTrip(t: NewTrip): number {
     t.distance_m, t.category, t.purpose, t.note, t.auto, t.source ?? 'gps', Date.now(),
   );
   return Number(r.lastInsertRowId);
+}
+
+/** Route of a trip for the map. Kept apart from `trips` so the lists stay light. */
+export function saveTripPath(tripId: number, path: PathPoint[]): void {
+  if (path.length < 2) return;
+  db().runSync('INSERT OR REPLACE INTO trip_paths (trip_id, path) VALUES (?, ?)', tripId, JSON.stringify(path));
+}
+
+export function tripPath(tripId: number): PathPoint[] | null {
+  const row = db().getFirstSync<{ path: string }>('SELECT path FROM trip_paths WHERE trip_id = ?', tripId);
+  if (!row) return null;
+  try {
+    return JSON.parse(row.path) as PathPoint[];
+  } catch {
+    return null;
+  }
 }
 
 export function tripsBetween(from: number, to: number): Trip[] {
@@ -166,12 +195,21 @@ export function neighborTrips(t: Trip): { prev: Trip | null; next: Trip | null }
   return { prev, next };
 }
 
+/** Start and end of a trip without a recorded route (before 1.2.0, or typed by hand). */
+function endpoints(t: Trip): PathPoint[] {
+  const out: PathPoint[] = [];
+  if (t.start_lat != null && t.start_lng != null) out.push([t.start_lat, t.start_lng]);
+  if (t.end_lat != null && t.end_lng != null) out.push([t.end_lat, t.end_lng]);
+  return out;
+}
+
 /** Merge two trips (e.g. split by a short stop). Keeps the earlier one, returns its id. */
 export function mergeTrips(a: Trip, b: Trip): number {
   const [first, second] = a.start_ts <= b.start_ts ? [a, b] : [b, a];
   const category: Category = first.category !== 'unclassified' ? first.category : second.category;
   const purpose = category === 'business' ? first.purpose ?? second.purpose ?? 'job' : null;
   const note = [first.note, second.note].filter(Boolean).join(' · ') || null;
+  const path = [first, second].flatMap((t) => tripPath(t.id) ?? endpoints(t));
   db().withTransactionSync(() => {
     db().runSync(
       `UPDATE trips SET end_ts = ?, end_lat = ?, end_lng = ?, end_label = ?, distance_m = ?,
@@ -187,6 +225,8 @@ export function mergeTrips(a: Trip, b: Trip): number {
       first.id,
     );
     db().runSync('DELETE FROM trips WHERE id = ?', second.id);
+    db().runSync('DELETE FROM trip_paths WHERE trip_id = ?', second.id);
+    saveTripPath(first.id, path);
   });
   emitTripsChanged();
   return first.id;
@@ -194,6 +234,7 @@ export function mergeTrips(a: Trip, b: Trip): number {
 
 export function deleteTrip(id: number): void {
   db().runSync('DELETE FROM trips WHERE id = ?', id);
+  db().runSync('DELETE FROM trip_paths WHERE trip_id = ?', id);
   emitTripsChanged();
 }
 
@@ -253,6 +294,28 @@ export function addPlace(name: string, lat: number, lng: number): void {
 export function deletePlace(id: number): void {
   db().runSync('DELETE FROM places WHERE id = ?', id);
   emitTripsChanged();
+}
+
+/* ---------- corrected addresses ---------- */
+
+export const ADDRESS_FIX_RADIUS = 60; // m
+
+/** The driver corrected the address found here: use it for the next trips at the same spot. */
+export function saveAddressFix(label: string, lat: number, lng: number): void {
+  const d = db();
+  for (const f of d.getAllSync<{ id: number; lat: number; lng: number }>('SELECT id, lat, lng FROM address_fixes')) {
+    if (distanceM(f.lat, f.lng, lat, lng) <= ADDRESS_FIX_RADIUS / 2) d.runSync('DELETE FROM address_fixes WHERE id = ?', f.id);
+  }
+  d.runSync('INSERT INTO address_fixes (label, lat, lng) VALUES (?, ?, ?)', label, lat, lng);
+}
+
+export function addressFixAt(lat: number, lng: number): string | null {
+  let best: { label: string; d: number } | null = null;
+  for (const f of db().getAllSync<{ label: string; lat: number; lng: number }>('SELECT label, lat, lng FROM address_fixes')) {
+    const d = distanceM(f.lat, f.lng, lat, lng);
+    if (d <= ADDRESS_FIX_RADIUS && (!best || d < best.d)) best = { label: f.label, d };
+  }
+  return best?.label ?? null;
 }
 
 /* ---------- change events (UI refresh) ---------- */
