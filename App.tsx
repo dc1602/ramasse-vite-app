@@ -1,20 +1,129 @@
+import { BarlowCondensed_700Bold, BarlowCondensed_800ExtraBold, useFonts } from '@expo-google-fonts/barlow-condensed';
+import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, BackHandler, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { getSetting, onTripsChanged } from './src/db';
+import { ClassifyScreen } from './src/screens/Classify';
+import { OnboardingScreen } from './src/screens/Onboarding';
+import { ReportsScreen } from './src/screens/Reports';
+import { SettingsScreen } from './src/screens/Settings';
+import { TripDetailScreen } from './src/screens/TripDetail';
+import { TripsScreen } from './src/screens/Trips';
+import type { Nav } from './src/screens/types';
+import { ensureTracking, fillMissingLabels, finalizeStaleTrip } from './src/tracking';
+import { C } from './src/theme';
+import { Tab, TabBar } from './src/ui';
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+type Overlay = { name: 'classify' } | { name: 'trip'; id: number } | null;
 
 export default function App() {
+  const [fontsLoaded] = useFonts({
+    BarlowCondensed_700Bold,
+    BarlowCondensed_800ExtraBold,
+    Inter_400Regular,
+    Inter_600SemiBold,
+    Inter_700Bold,
+  });
+  const [onboarded, setOnboarded] = useState<boolean>(() => getSetting('onboarded', false));
+  const [tab, setTab] = useState<Tab>('trips');
+  const [overlay, setOverlay] = useState<Overlay>(null);
+  const [tick, setTick] = useState(0);
+  const bump = useCallback(() => setTick((t) => t + 1), []);
+
+  // Housekeeping whenever the app is opened or comes back to the foreground.
+  const wake = useCallback(async () => {
+    finalizeStaleTrip();
+    await ensureTracking();
+    bump();
+    await fillMissingLabels();
+    bump();
+  }, [bump]);
+
+  useEffect(() => {
+    wake();
+    const unsub = onTripsChanged(bump);
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && wake());
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        finalizeStaleTrip();
+        bump();
+      }
+    }, 20000);
+    return () => {
+      unsub();
+      sub.remove();
+      clearInterval(timer);
+    };
+  }, [wake, bump]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (overlay) {
+        setOverlay(null);
+        return true;
+      }
+      if (tab !== 'trips') {
+        setTab('trips');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [overlay, tab]);
+
+  useEffect(() => {
+    if (fontsLoaded) SplashScreen.hideAsync().catch(() => {});
+  }, [fontsLoaded]);
+
+  if (!fontsLoaded) return null;
+
+  const nav: Nav = {
+    tick,
+    openTrip: (id) => setOverlay({ name: 'trip', id }),
+    openClassify: () => setOverlay({ name: 'classify' }),
+    goTab: (t) => {
+      setOverlay(null);
+      setTab(t);
+    },
+    back: () => setOverlay(null),
+  };
+
+  let content: React.ReactNode;
+  if (!onboarded) {
+    content = (
+      <OnboardingScreen
+        onDone={() => {
+          setOnboarded(true);
+          bump();
+        }}
+      />
+    );
+  } else if (overlay?.name === 'classify') {
+    content = <ClassifyScreen {...nav} />;
+  } else if (overlay?.name === 'trip') {
+    content = <TripDetailScreen key={overlay.id} {...nav} id={overlay.id} />;
+  } else {
+    content = (
+      <View style={{ flex: 1 }}>
+        <View style={{ flex: 1 }}>
+          {tab === 'trips' ? <TripsScreen {...nav} /> : null}
+          {tab === 'reports' ? <ReportsScreen {...nav} /> : null}
+          {tab === 'settings' ? <SettingsScreen {...nav} /> : null}
+        </View>
+        <TabBar tab={tab} onTab={nav.goTab} />
+      </View>
+    );
+  }
+
   return (
-    <View style={styles.container}>
-      <Text>Open up App.tsx to start working on your app!</Text>
-      <StatusBar style="auto" />
-    </View>
+    <SafeAreaProvider>
+      <StatusBar style="light" />
+      <View style={{ flex: 1, backgroundColor: C.black }}>{content}</View>
+    </SafeAreaProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
