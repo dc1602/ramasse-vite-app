@@ -145,7 +145,7 @@ export function OnboardingScreen({ onDone }: { onDone: () => void }) {
         </BlackHeader>
 
         <View style={{ paddingHorizontal: 16 }}>
-          <SectionTitle>Qui conduit ce téléphone ?</SectionTitle>
+          <SectionTitle>Qui êtes-vous ?</SectionTitle>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {DRIVERS.map((d) => {
               const on = d.id === driverId;
@@ -215,7 +215,7 @@ export function OnboardingScreen({ onDone }: { onDone: () => void }) {
           </Card>
 
           <Btn
-            label={busy ? 'Démarrage…' : ready ? 'Activer le suivi' : !driverId ? 'Choisissez le conducteur' : 'Autorisez la position'}
+            label={busy ? 'Démarrage…' : ready ? 'Activer le suivi' : !driverId ? 'Choisissez votre nom' : 'Autorisez la position'}
             onPress={activate}
             disabled={!ready || busy}
             style={{ marginTop: 20 }}
