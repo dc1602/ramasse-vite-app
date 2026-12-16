@@ -108,9 +108,9 @@ function workHours(): boolean {
 }
 
 const FOREGROUND_SERVICE = {
-  notificationTitle: 'Ramasse Vite · suivi actif',
-  notificationBody: 'Vos trajets sont enregistrés automatiquement.',
-  notificationColor: '#F97316',
+  // Required by Android. Kept plain: a notificationColor would paint the whole notification.
+  notificationTitle: 'Suivi des trajets actif',
+  notificationBody: 'Pour masquer : app › Réglages › Notification de suivi.',
   killServiceOnDestroy: false,
 };
 

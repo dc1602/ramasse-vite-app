@@ -22,6 +22,7 @@ import { BlackHeader, Btn, Card, H1, Logo, s, SectionTitle } from '../ui';
 import { notificationsGranted, openBatterySettings } from './Onboarding';
 import { TeamSharingCard } from './TeamSharing';
 import { setSharing, sharingOn } from '../share';
+import { openTrackingNotificationSettings, trackingNotificationHidden } from '../trackingNotification';
 import { checkForUpdate, installedVersion } from '../update';
 import type { Nav } from './types';
 
@@ -134,6 +135,7 @@ export function SettingsScreen({ tick }: Nav) {
   const [loc, setLoc] = useState<LocationPermission>('denied');
   const [precise, setPrecise] = useState(true);
   const [notif, setNotif] = useState(true);
+  const [notifHidden, setNotifHidden] = useState(false);
   const [driverId, setDriverId] = useState<string | null>(getSetting<string | null>('driverId', null));
   const [changingDriver, setChangingDriver] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -152,6 +154,7 @@ export function SettingsScreen({ tick }: Nav) {
     setLoc(await locationPermission());
     setPrecise(await precisePermission());
     setNotif(await notificationsGranted());
+    setNotifHidden(await trackingNotificationHidden());
   }, []);
 
   useEffect(() => {
@@ -181,6 +184,12 @@ export function SettingsScreen({ tick }: Nav) {
     await checkForUpdate();
     setChecking(false);
   };
+
+  const hideNotification = () =>
+    Alert.alert('Masquer la notification', 'Android va ouvrir la page « Suivi des trajets ». Désactivez-la, puis revenez ici. Vos trajets continuent d’être enregistrés.', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Continuer', onPress: () => openTrackingNotificationSettings() },
+    ]);
 
   const removePlace = (p: NamedPlace) =>
     Alert.alert(`Supprimer « ${p.name} » ?`, 'Les trajets déjà nommés gardent ce nom ; les prochains afficheront l’adresse.', [
@@ -234,7 +243,11 @@ export function SettingsScreen({ tick }: Nav) {
             right={precise ? <Ok label="Activée" /> : <Btn small label="Corriger" onPress={() => Linking.openSettings()} />}
           />
           <Row title="Dernière position reçue" sub={lastFixText} right={<Text style={s.small}>{gpsOn ? 'GPS précis' : 'En veille'}</Text>} />
-          <Row title="Notification de suivi" right={notif ? <Ok label="Permise" /> : <Btn small label="Corriger" onPress={() => Linking.openSettings()} />} />
+          <Row
+            title="Notification de suivi"
+            sub="Le suivi fonctionne aussi quand elle est masquée."
+            right={notifHidden ? <Ok label="Masquée" /> : <Btn small kind="light" label="Masquer" onPress={hideNotification} />}
+          />
           <Row title="Batterie" sub="Choisissez « Sans restriction »." right={<Btn small kind="light" label="Régler" onPress={openBatterySettings} />} />
           <Row
             title="Économie de batterie"
@@ -243,8 +256,8 @@ export function SettingsScreen({ tick }: Nav) {
           />
           <Row
             title="Rappel du soir"
-            sub="Notification à 20 h s’il reste des trajets à classer."
-            right={<Switch value={reminder} onValueChange={toggleReminder} trackColor={{ true: C.orange, false: C.inputBorder }} thumbColor={C.white} accessibilityLabel="Rappel du soir" />}
+            sub={reminder && !notif ? 'Bloqué : les notifications de l’app sont désactivées.' : 'Notification à 20 h s’il reste des trajets à classer.'}
+            right={reminder && !notif ? <Btn small label="Corriger" onPress={() => Linking.openSettings()} /> : <Switch value={reminder} onValueChange={toggleReminder} trackColor={{ true: C.orange, false: C.inputBorder }} thumbColor={C.white} accessibilityLabel="Rappel du soir" />}
           />
         </Card>
 

@@ -185,8 +185,8 @@ export function OnboardingScreen({ onDone }: { onDone: () => void }) {
             />
             <PermRow
               icon="bell"
-              title="Notification de suivi"
-              sub="Android l’exige pour que le suivi reste actif."
+              title="Rappel du soir"
+              sub="Notification à 20 h s’il reste des trajets à classer."
               done={notif}
               action="Autoriser"
               onPress={askNotif}

@@ -50,6 +50,7 @@ is defined at global scope.
 | `src/db.ts` | SQLite: `settings` (key → JSON), `trips`, `trip_paths` (route per trip), `places`, `address_fixes` (addresses corrected by the driver, 60 m). Migrations inline (e.g. `source` column). Change events. |
 | `src/report.ts` | Stats, logbook PDF (HTML → expo-print), CSV (`;`, BOM). |
 | `src/reminder.ts` | Evening reminder notification (20 h 00) when trips are unclassified. |
+| `src/trackingNotification.ts` | « Masquer » button (Réglages): finds expo-location's notification channel and opens its Android settings page. |
 | `src/share.ts` | Live map client: team code, opt-in sharing, throttled uploads, fetch team positions. |
 | `src/update.ts` | « Mise à jour » button (Réglages): compares the installed versionCode with the release's `version.json`, opens the APK link in the browser. |
 | `src/RouteMap.tsx` | Map of one or several trips (WebView, MapLibre + OpenFreeMap `liberty`), and the `MapWebView` cast. |
@@ -86,6 +87,9 @@ is defined at global scope.
   at every opening. Until 1.1.0 this error was swallowed: with the app closed, drives never got precise GPS and some were lost.
 - `nextProbe`: a coarse position away from the parked spot turns precise GPS on for up to 3 min (5 min cooldown) to check a departure.
   It stops at once (1 min cooldown) when precise GPS shows the truck is still there.
+- The tracking notification is required by Android and the app cannot hide it itself (a foreground-service channel is forced back to
+  LOW importance). The user finds it annoying: keep it plain (no `notificationColor`) and let the owner block its channel from Réglages;
+  the service keeps running. Don't ask for the notification permission "for tracking": only the 20 h reminder needs it.
 - Réglages shows the last position received, its accuracy and the GPS mode, to check a phone that misses trips.
 
 ### Features the user asked for (keep them)
@@ -133,7 +137,7 @@ rows unused for 7 days are deleted.
 ## Release
 
 - **Every release: bump `expo.version` and `expo.android.versionCode` (must increase) in `app.json`.**
-  Current: 1.2.2 / versionCode 14.
+  Current: 1.2.3 / versionCode 15.
 - Push to `main` → `.github/workflows/android-apk.yml`: `npm ci`, typecheck, engine tests, `expo prebuild`,
   `gradlew assembleRelease` (arm64-v8a, armeabi-v7a), GitHub release `build-<run>`
   with `ramasse-vite.apk` and `version.json` (read by the « Mise à jour » button: without a versionCode bump, phones see nothing new).
