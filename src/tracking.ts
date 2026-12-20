@@ -16,6 +16,7 @@ import {
   emitTripsChanged,
   getSetting,
   insertTrip,
+  logEvent,
   Place,
   placeNameAt,
   saveTripPath,
@@ -25,7 +26,7 @@ import {
 } from './db';
 import { updateReminder } from './reminder';
 import { sharePosition } from './share';
-import { Active, ClosedTrip, EngineState, endTripNow, finalizeIfStale, haversine, nextProbe, Probe, Pt, runEngine } from './tripEngine';
+import { Active, ClosedTrip, EngineResult, EngineState, endTripNow, finalizeIfStale, haversine, nextProbe, Probe, Pt, runEngine } from './tripEngine';
 
 export const LOCATION_TASK = 'ramassevite-location-task';
 const PLACE_RADIUS = 250; // m — "at home"
@@ -77,17 +78,30 @@ function saveClosed(closed: ClosedTrip[]): void {
       auto: 0,
     });
     saveTripPath(id, c.path);
+    logEvent('trajet', { id, debut: c.startTs, fin: c.endTs, m: c.distance, points: c.path.length });
   }
   emitTripsChanged();
   updateReminder().catch(() => {});
 }
 
+/** Log what the engine decided: a trip candidate started, or one that was not saved and why. */
+function logEngine(before: EngineState, r: EngineResult, how: string): void {
+  if (!before.active && r.state.active) logEvent('depart', { debut: r.state.active.startTs, confirme: r.state.active.confirmed !== false });
+  for (const d of r.dropped) logEvent('ignore', { raison: d.reason, debut: d.startTs, fin: d.endTs, m: d.distance, par: how });
+}
+
 export function processPoints(points: Pt[]): void {
-  const { state, closed } = runEngine(loadState(), points);
+  const before = loadState();
+  const r = runEngine(before, points);
+  const { state, closed } = r;
   saveState(state);
+  logEngine(before, r, 'gps');
   const now = Date.now();
   if (points.length > 0) {
     const newest = points.reduce((a, b) => (b.ts > a.ts ? b : a));
+    // No position for a long time: the phone stopped the tracking (battery saving, app killed…).
+    const prev = getSetting<{ ts: number } | null>('lastFix', null);
+    if (prev && newest.ts - prev.ts > 10 * 60 * 1000) logEvent('silence', { depuis: prev.ts, jusqua: newest.ts, mode: getSetting('gpsMode', null) }, newest.ts);
     setSetting('lastFix', { ts: newest.ts, acc: newest.acc });
     setSetting('gpsProbe', nextProbe(state, getSetting<Probe | null>('gpsProbe', null), newest, now));
   }
@@ -151,10 +165,19 @@ async function applyMode(mode: GpsMode): Promise<void> {
   try {
     await Location.startLocationUpdatesAsync(LOCATION_TASK, options);
   } catch (e) {
-    if (AppState.currentState === 'active') throw e;
+    if (AppState.currentState === 'active') {
+      logEvent('mode', { vers: mode, erreur: String(e) });
+      throw e;
+    }
     const { foregroundService: _running, ...background } = options;
-    await Location.startLocationUpdatesAsync(LOCATION_TASK, background);
+    try {
+      await Location.startLocationUpdatesAsync(LOCATION_TASK, background);
+    } catch (e2) {
+      logEvent('mode', { vers: mode, erreur: String(e2) });
+      throw e2;
+    }
   }
+  if (getSetting<GpsMode | null>('gpsMode', null) !== mode) logEvent('mode', { vers: mode });
   setSetting('gpsMode', mode);
 }
 
@@ -189,8 +212,11 @@ export function getActiveTrip(): Active | null {
 
 /** "Terminer" button: end the trip in progress now. Returns false if it was too short to keep. */
 export function stopActiveTrip(): boolean {
-  const { state, closed } = endTripNow(loadState());
+  const before = loadState();
+  const r = endTripNow(before);
+  const { state, closed } = r;
   saveState(state);
+  logEngine(before, r, 'terminer');
   saveClosed(closed);
   emitTripsChanged();
   syncGpsMode().catch(() => {});
@@ -224,14 +250,17 @@ function shareParked(state: EngineState): void {
 /** Close a trip whose last movement is old (called whenever the app comes to the foreground). */
 export function finalizeStaleTrip(now = Date.now()): void {
   const before = loadState();
-  const { state, closed } = finalizeIfStale(before, now);
+  const r = finalizeIfStale(before, now);
+  const { state, closed } = r;
   if (closed.length || state.active === null) saveState(state);
+  logEngine(before, r, 'ouverture');
   saveClosed(closed);
   if (before.active && !state.active) shareParked(state);
   syncGpsMode().catch(() => {});
 }
 
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, async ({ data, error }) => {
+  if (error) logEvent('erreur', { ou: 'gps', message: String(error.message ?? error) });
   if (error || !data?.locations?.length) return;
   try {
     const points = data.locations.map((l) => ({
@@ -247,8 +276,9 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, 
     const newest = points.reduce((a, b) => (b.ts > a.ts ? b : a));
     const active = getActiveTrip();
     await sharePosition(newest, !!active && active.confirmed !== false);
-  } catch {
+  } catch (e) {
     // Never let the background task crash.
+    logEvent('erreur', { ou: 'tache', message: String(e) });
   }
 });
 
@@ -298,13 +328,21 @@ export async function startTracking(): Promise<void> {
 /** Restart tracking if it should be on (after an update, a crash, a reboot…). Must run with the app in the foreground. */
 export async function ensureTracking(): Promise<boolean> {
   if (!getSetting('onboarded', false)) return false;
-  if ((await locationPermission()) !== 'always') return false;
-  try {
-    await startTracking();
-    return true;
-  } catch {
-    return false;
+  const permission = await locationPermission();
+  const precise = await precisePermission().catch(() => null);
+  const wasRunning = await isTracking();
+  let ok = permission === 'always';
+  let error: string | null = null;
+  if (ok) {
+    try {
+      await startTracking();
+    } catch (e) {
+      ok = false;
+      error = String(e);
+    }
   }
+  logEvent('ouverture', { position: permission, exacte: precise, suiviActif: wasRunning, ok, ...(error ? { erreur: error } : {}) });
+  return ok;
 }
 
 /* ---------- addresses ---------- */

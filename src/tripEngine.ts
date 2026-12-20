@@ -92,6 +92,14 @@ export type ClosedTrip = {
   distance: number;
   path: PathPoint[];
 };
+/** A trip candidate that was not saved, and why (written to the tracking log, to explain a missed trip). */
+export type Dropped = {
+  reason: 'phantom' | 'unconfirmed' | 'short';
+  startTs: number;
+  endTs: number;
+  distance: number;
+};
+
 export function haversine(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371000;
   const toRad = (x: number) => (x * Math.PI) / 180;
@@ -119,10 +127,16 @@ function endOf(a: Active): { lat: number; lng: number; ts: number; distance: num
 }
 
 /** End the trip. Returns the new parked spot, or null if the trip never really happened. */
-function close(a: Active, out: ClosedTrip[]): Pt | null {
-  if (a.confirmed === false) return null; // never confirmed: phantom trip, drop it
+function close(a: Active, out: ClosedTrip[], dropped: Dropped[]): Pt | null {
+  if (a.confirmed === false) {
+    // never confirmed: phantom trip, drop it
+    dropped.push({ reason: 'unconfirmed', startTs: a.startTs, endTs: a.lastMovingTs, distance: Math.round(a.distance) });
+    return null;
+  }
   const end = endOf(a);
-  if (end.distance >= MIN_TRIP_M && end.ts - a.startTs >= MIN_TRIP_MS) {
+  if (end.distance < MIN_TRIP_M || end.ts - a.startTs < MIN_TRIP_MS) {
+    dropped.push({ reason: 'short', startTs: a.startTs, endTs: end.ts, distance: Math.round(end.distance) });
+  } else {
     out.push({
       startTs: a.startTs,
       endTs: end.ts,
@@ -147,7 +161,9 @@ function fastSegment(from: Pt | null, p: Pt): boolean {
 
 const gpsDriving = (p: Pt) => p.speed != null && p.speed >= START_SPEED;
 
-export function runEngine(state: EngineState, input: Pt[]): { state: EngineState; closed: ClosedTrip[] } {
+export type EngineResult = { state: EngineState; closed: ClosedTrip[]; dropped: Dropped[] };
+
+export function runEngine(state: EngineState, input: Pt[]): EngineResult {
   const points = input.filter((p) => isFinite(p.lat) && isFinite(p.lng) && isFinite(p.ts)).sort((a, b) => a.ts - b.ts);
   let active: Active | null = state.active ? { ...state.active, park: state.active.park ? { ...state.active.park } : null } : null;
   let last: Pt | null = state.last;
@@ -155,9 +171,10 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
   let awayTs: number | null = state.awayTs ?? null;
   let ref: Pt | null = state.ref ?? state.last;
   const closed: ClosedTrip[] = [];
+  const dropped: Dropped[] = [];
 
   const finish = (a: Active) => {
-    anchor = close(a, closed) ?? anchor;
+    anchor = close(a, closed, dropped) ?? anchor;
     awayTs = null;
     active = null;
   };
@@ -228,6 +245,7 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
             anchor ? haversine(anchor.lat, anchor.lng, p.lat, p.lng) : Infinity,
           );
           if (back <= Math.max(100, 2 * (p.acc ?? 0)) && !gpsDriving(p)) {
+            dropped.push({ reason: 'phantom', startTs: a.startTs, endTs: p.ts, distance: Math.round(a.distance) });
             active = null;
             seen(p);
             continue;
@@ -316,20 +334,21 @@ export function runEngine(state: EngineState, input: Pt[]): { state: EngineState
     seen(p);
   }
 
-  return { state: { active, last, anchor, awayTs, ref }, closed };
+  return { state: { active, last, anchor, awayTs, ref }, closed, dropped };
 }
 
 /** The driver ended the trip by hand: close it now (same rules: tiny or unconfirmed trips are dropped). */
-export function endTripNow(state: EngineState): { state: EngineState; closed: ClosedTrip[] } {
+export function endTripNow(state: EngineState): EngineResult {
   const closed: ClosedTrip[] = [];
-  const spot = state.active ? close(state.active, closed) : null;
-  return { state: { active: null, last: state.last, anchor: spot ?? state.anchor ?? null, awayTs: null }, closed };
+  const dropped: Dropped[] = [];
+  const spot = state.active ? close(state.active, closed, dropped) : null;
+  return { state: { active: null, last: state.last, anchor: spot ?? state.anchor ?? null, awayTs: null }, closed, dropped };
 }
 
 /** Close the trip in progress if the phone hasn't moved for STOP_MS (e.g. no GPS points since parking). */
-export function finalizeIfStale(state: EngineState, now: number): { state: EngineState; closed: ClosedTrip[] } {
+export function finalizeIfStale(state: EngineState, now: number): EngineResult {
   if (state.active && now - state.active.lastMovingTs > STOP_MS) return endTripNow(state);
-  return { state, closed: [] };
+  return { state, closed: [], dropped: [] };
 }
 
 /** A short burst of precise GPS, asked when a parked phone seems to have left. */

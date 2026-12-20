@@ -49,8 +49,9 @@ is defined at global scope.
 | `src/tracking.ts` | Background location task, GPS modes, saving closed trips, permissions, reverse geocoding, `stopActiveTrip`, `shareNow`. |
 | `src/db.ts` | SQLite: `settings` (key → JSON), `trips`, `trip_paths` (route per trip), `places`, `address_fixes` (addresses corrected by the driver, 60 m). Migrations inline (e.g. `source` column). Change events. |
 | `src/report.ts` | Stats, logbook PDF (HTML → expo-print), CSV (`;`, BOM). |
-| `src/reminder.ts` | Evening reminder notification (20 h 00) when trips are unclassified. |
+| `src/reminder.ts` | Evening reminder notification (20 h 00) when trips are unclassified. Fixed identifier `rappel-du-soir` + one update at a time: there must never be more than one (1.2.3 and before could ring several times). |
 | `src/trackingNotification.ts` | « Masquer » button (Réglages): finds expo-location's notification channel and opens its Android settings page. |
+| `src/diagnostic.ts` | « Envoyer un diagnostic » (Réglages): JSON with 30 days of trips + routes + the tracking log (`events` table), shared by the driver. Settings are whitelisted: never the team code. |
 | `src/share.ts` | Live map client: team code, opt-in sharing, throttled uploads, fetch team positions. |
 | `src/update.ts` | « Mise à jour » button (Réglages): compares the installed versionCode with the release's `version.json`, opens the APK link in the browser. |
 | `src/RouteMap.tsx` | Map of one or several trips (WebView, MapLibre + OpenFreeMap `liberty`), and the `MapWebView` cast. |
@@ -90,6 +91,9 @@ is defined at global scope.
 - The tracking notification is required by Android and the app cannot hide it itself (a foreground-service channel is forced back to
   LOW importance). The user finds it annoying: keep it plain (no `notificationColor`) and let the owner block its channel from Réglages;
   the service keeps running. Don't ask for the notification permission "for tracking": only the 20 h reminder needs it.
+- Tracking log (`logEvent`, table `events`, 30 days, French keys): app openings with permissions, GPS mode changes and errors,
+  trip starts, saved trips, candidates dropped and why (`Dropped`: phantom / unconfirmed / short), silences > 10 min, task errors.
+  To analyse a missed trip, ask the owner for « Envoyer un diagnostic ».
 - Réglages shows the last position received, its accuracy and the GPS mode, to check a phone that misses trips.
 
 ### Features the user asked for (keep them)
@@ -137,7 +141,7 @@ rows unused for 7 days are deleted.
 ## Release
 
 - **Every release: bump `expo.version` and `expo.android.versionCode` (must increase) in `app.json`.**
-  Current: 1.2.3 / versionCode 15.
+  Current: 1.2.4 / versionCode 16.
 - Push to `main` → `.github/workflows/android-apk.yml`: `npm ci`, typecheck, engine tests, `expo prebuild`,
   `gradlew assembleRelease` (arm64-v8a, armeabi-v7a), GitHub release `build-<run>`
   with `ramasse-vite.apk` and `version.json` (read by the « Mise à jour » button: without a versionCode bump, phones see nothing new).

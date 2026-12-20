@@ -24,6 +24,7 @@ import { TeamSharingCard } from './TeamSharing';
 import { setSharing, sharingOn } from '../share';
 import { openTrackingNotificationSettings, trackingNotificationHidden } from '../trackingNotification';
 import { checkForUpdate, installedVersion } from '../update';
+import { shareDiagnostic } from '../diagnostic';
 import type { Nav } from './types';
 
 function Row({ title, sub, right, first }: { title: string; sub?: string; right?: React.ReactNode; first?: boolean }) {
@@ -191,6 +192,16 @@ export function SettingsScreen({ tick }: Nav) {
       { text: 'Continuer', onPress: () => openTrackingNotificationSettings() },
     ]);
 
+  const sendDiagnostic = () =>
+    Alert.alert(
+      'Envoyer un diagnostic',
+      'Un fichier avec vos trajets des 30 derniers jours (tracés compris) et le journal du suivi. Rien ne part sans vous : choisissez à qui l’envoyer.',
+      [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Créer le fichier', onPress: () => shareDiagnostic().catch(() => Alert.alert('Diagnostic impossible', 'Réessayez dans un moment.')) },
+      ],
+    );
+
   const removePlace = (p: NamedPlace) =>
     Alert.alert(`Supprimer « ${p.name} » ?`, 'Les trajets déjà nommés gardent ce nom ; les prochains afficheront l’adresse.', [
       { text: 'Annuler', style: 'cancel' },
@@ -345,6 +356,11 @@ export function SettingsScreen({ tick }: Nav) {
             title={`Version ${installedVersion()}`}
             sub="Vos trajets sont conservés lors d’une mise à jour."
             right={<Btn small icon="download" label={checking ? 'Vérification…' : 'Mise à jour'} disabled={checking} onPress={update} />}
+          />
+          <Row
+            title="Diagnostic"
+            sub="Un trajet manqué ou bizarre ? Envoyez ce fichier pour qu’on l’analyse."
+            right={<Btn small kind="light" label="Envoyer" onPress={sendDiagnostic} />}
           />
         </Card>
       </View>

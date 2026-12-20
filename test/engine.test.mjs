@@ -309,5 +309,17 @@ ok(E.nextProbe(parkedState, probe, gpsAt(40, 5), t24 + 8e3) === probe, 'GPS chec
 ok(E.nextProbe(parkedState, probe, at(650, 400), t24 + 8e3) === probe, 'GPS check goes on until precise GPS comes');
 ok(E.nextProbe(parkedState, ended, at(200, 60), t24 + 30e3) === ended, 'no new check within a minute');
 ok(E.nextProbe(parkedState, ended, at(200, 60), t24 + 70e3) !== ended, 'a real departure is checked again after a minute');
+// 29) Every trip that is not saved says why, for the tracking log (a missed trip must be explainable)
+s = { active: null, last: { ...home, ts: T0, speed: 0, acc: 10 } };
+r = E.endTripNow(E.runEngine(s, drive(T0 + 60000, home.lat, home.lng, 200, 13.9)).state);
+ok(r.dropped.length === 1 && r.dropped[0].reason === 'short', 'too short a trip is reported as short');
+s = { active: null, last: { ...home, ts: T0, speed: null, acc: 40 } };
+r = E.runEngine(s, [jump2, ...still2]);
+ok(r.dropped.length === 1 && r.dropped[0].reason === 'phantom', 'Wi-Fi jump disproved by GPS is reported as phantom');
+r = E.runEngine(s, [jump2]);
+r = E.finalizeIfStale(r.state, jump2.ts + 3600e3);
+ok(r.dropped.length === 1 && r.dropped[0].reason === 'unconfirmed', 'candidate never confirmed is reported as unconfirmed');
+r = live(d3.pts);
+ok(r.closed.length === 1, 'a saved trip is not reported as dropped');
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

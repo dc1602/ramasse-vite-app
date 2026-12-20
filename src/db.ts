@@ -81,6 +81,8 @@ export function db(): SQLite.SQLiteDatabase {
         created_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS trip_paths (trip_id INTEGER PRIMARY KEY NOT NULL, path TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS events (ts INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT);
+      CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
       CREATE TABLE IF NOT EXISTS address_fixes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         label TEXT NOT NULL,
@@ -99,6 +101,29 @@ export function db(): SQLite.SQLiteDatabase {
     `);
   }
   return database;
+}
+
+/* ---------- tracking log (stays on the phone; sent only with « Envoyer un diagnostic ») ---------- */
+
+export const LOG_DAYS = 30;
+export type LogEvent = { ts: number; kind: string; detail: Record<string, unknown> | null };
+
+let logCount = 0;
+
+/** Note what the tracking did, to explain a missed or odd trip later. Never throws. */
+export function logEvent(kind: string, detail?: Record<string, unknown>, ts = Date.now()): void {
+  try {
+    db().runSync('INSERT INTO events (ts, kind, detail) VALUES (?, ?, ?)', [ts, kind, detail ? JSON.stringify(detail) : null]);
+    if (logCount++ % 200 === 0) db().runSync('DELETE FROM events WHERE ts < ?', [Date.now() - LOG_DAYS * 86400e3]);
+  } catch {
+    /* the log must never break tracking */
+  }
+}
+
+export function eventsSince(ts: number): LogEvent[] {
+  return db()
+    .getAllSync<{ ts: number; kind: string; detail: string | null }>('SELECT ts, kind, detail FROM events WHERE ts >= ? ORDER BY ts', [ts])
+    .map((e) => ({ ts: e.ts, kind: e.kind, detail: e.detail ? (JSON.parse(e.detail) as Record<string, unknown>) : null }));
 }
 
 /* ---------- settings ---------- */
